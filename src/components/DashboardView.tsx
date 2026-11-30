@@ -1,4 +1,5 @@
-import React, { useDeferredValue, useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo } from 'react';
+import { useTabPersistentState } from '../hooks/useTabPersistentState';
 import {
   ArrowDownLeft,
   ArrowUpDown,
@@ -27,6 +28,7 @@ import {
   getCurrentPeriode,
   isKafalahOutflowCategory,
   normalizeKebutuhanItem,
+  UNSET_SUMBER_LABEL,
 } from '../utils/formatters';
 
 type BreakdownSortKey =
@@ -69,12 +71,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 }) => {
   const currentPeriode = getCurrentPeriode();
 
-  const [tipeFilter, setTipeFilter] = useState<'ALL' | 'CR' | 'DB'>('ALL');
-  const [sumberFilter, setSumberFilter] = useState<string>('');
-  const [kategoriFilter, setKategoriFilter] = useState<string>('');
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [tipeFilter, setTipeFilter] = useTabPersistentState<'ALL' | 'CR' | 'DB'>(
+    'public-dash:tipe',
+    'ALL'
+  );
+  const [sumberFilter, setSumberFilter] = useTabPersistentState<string>(
+    'public-dash:sumber',
+    ''
+  );
+  const [kategoriFilter, setKategoriFilter] = useTabPersistentState<string>(
+    'public-dash:kategori',
+    ''
+  );
+  const [searchQuery, setSearchQuery] = useTabPersistentState<string>(
+    'public-dash:search',
+    ''
+  );
   const deferredSearch = useDeferredValue(searchQuery);
-  const [sortBy, setSortBy] = useState<BreakdownSortKey>('amount-desc');
+  const [sortBy, setSortBy] = useTabPersistentState<BreakdownSortKey>(
+    'public-dash:sort',
+    'amount-desc'
+  );
 
   const hasExtraFilter =
     tipeFilter !== 'ALL' ||
@@ -180,7 +197,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         countCr++;
         totalDanaMasuk += tx.nominal;
 
-        const sumberKey = tx.sumberDana.trim() || 'Belum Ditandai Sumber Dana';
+        const sumberKey = tx.sumberDana.trim() || UNSET_SUMBER_LABEL;
         const curSumber = sumberMasukMap.get(sumberKey) ?? { amount: 0, count: 0 };
         curSumber.amount += tx.nominal;
         curSumber.count += 1;
@@ -477,7 +494,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
           >
             <option value="">Semua Sumber Dana</option>
-            <option value="__UNSET__">Belum Ditandai Sumber</option>
+            <option value="__UNSET__">{UNSET_SUMBER_LABEL}</option>
             {allSumberOptions.map((nama) => (
               <option key={nama} value={nama}>
                 {nama}
@@ -621,34 +638,32 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <h2 className="text-base font-bold text-slate-900">
                 Dana Masuk per Sumber Dana
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Klik sumber untuk memfilter langsung
-              </p>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Termasuk dana masuk yang belum diisi sumbernya (klik untuk filter)
+                </p>
+              </div>
+              <Landmark className="w-4 h-4 text-emerald-700 shrink-0 mt-1" />
             </div>
-            <Landmark className="w-4 h-4 text-emerald-700 shrink-0 mt-1" />
-          </div>
 
-          {metrics.rekapSumberMasuk.length === 0 ? (
-            <div className="py-10 text-center text-sm text-slate-500 flex-1 flex items-center justify-center">
-              Belum ada mutasi dana masuk sesuai filter ini.
-            </div>
-          ) : (
-            <div className="divide-y divide-slate-200/60 mt-1 flex-1">
-              {metrics.rekapSumberMasuk.map((row) => {
-                const isSelected =
-                  sumberFilter ===
-                  (row.label === 'Belum Ditandai Sumber Dana' ? '__UNSET__' : row.label);
-                return (
-                  <button
-                    key={row.label}
-                    type="button"
-                    onClick={() => {
-                      const target =
-                        row.label === 'Belum Ditandai Sumber Dana'
-                          ? '__UNSET__'
-                          : row.label;
-                      setSumberFilter((prev) => (prev === target ? '' : target));
-                    }}
+            {metrics.rekapSumberMasuk.length === 0 ? (
+              <div className="py-10 text-center text-sm text-slate-500 flex-1 flex items-center justify-center">
+                Belum ada mutasi dana masuk sesuai filter ini.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-200/60 mt-1 flex-1">
+                {metrics.rekapSumberMasuk.map((row) => {
+                  const isSelected =
+                    sumberFilter ===
+                    (row.label === UNSET_SUMBER_LABEL ? '__UNSET__' : row.label);
+                  return (
+                    <button
+                      key={row.label}
+                      type="button"
+                      onClick={() => {
+                        const target =
+                          row.label === UNSET_SUMBER_LABEL ? '__UNSET__' : row.label;
+                        setSumberFilter((prev) => (prev === target ? '' : target));
+                      }}
                     className={`w-full text-left py-3.5 px-1.5 -mx-1.5 rounded-xl transition-colors cursor-pointer ${
                       isSelected ? 'bg-emerald-50/80' : 'hover:bg-slate-50/70'
                     }`}

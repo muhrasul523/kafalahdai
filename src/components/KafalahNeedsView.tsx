@@ -397,16 +397,16 @@ export const KafalahNeedsView: React.FC<KafalahNeedsViewProps> = ({
                         key={item.idKebutuhan}
                         className="hover:bg-emerald-50/30 transition-colors"
                       >
-                        <td className="py-3.5 px-5 align-top whitespace-nowrap">
-                          <div className="text-sm font-bold text-slate-900">
+                        <td className="py-3.5 px-5 align-top min-w-[210px]">
+                          <div className="text-sm font-bold text-slate-900 whitespace-nowrap">
                             {formatPeriodeLabel(item.periode)}
                           </div>
-                          <div className="text-[11px] text-slate-400 font-mono-tabular mt-0.5">
+                          <div className="text-[11px] text-slate-400 font-mono-tabular mt-0.5 whitespace-nowrap">
                             {formatNumberId(item.totalPenerima)} penerima ·{' '}
                             {formatTimestampDisplay(item.updatedAt)}
                           </div>
                           {item.catatan && (
-                            <p className="text-[11px] text-slate-500 mt-1 max-w-xs whitespace-normal">
+                            <p className="text-[11px] text-slate-500 mt-1 whitespace-pre-wrap break-words">
                               {item.catatan}
                             </p>
                           )}

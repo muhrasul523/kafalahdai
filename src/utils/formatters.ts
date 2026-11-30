@@ -252,15 +252,40 @@ export function isKafalahOutflowCategory(kategori: string): boolean {
 }
 
 /**
+ * Label tampilan untuk transaksi dana masuk (CR) yang sumber dananya dibiarkan kosong.
+ * Sumber dana bersifat opsional sehingga tetap dihitung penuh dalam rekap.
+ */
+export const UNSET_SUMBER_LABEL = 'Tanpa Sumber Dana (Belum Diisi)';
+
+/**
+ * Transaksi dinyatakan DITOLAK / DIABAIKAN oleh admin apabila statusKlasifikasi === 'Diabaikan'.
+ */
+export function isTransactionIgnored(tx: { statusKlasifikasi?: string }): boolean {
+  return (tx.statusKlasifikasi || '').trim() === 'Diabaikan';
+}
+
+/**
  * Aturan verifikasi transaksi:
- * Transaksi dinyatakan SUDAH DIVERIFIKASI oleh admin apabila kategorinya telah dipilih.
- * Transaksi yang belum diverifikasi (kategori kosong) tidak ditampilkan pada halaman publik.
+ * Transaksi dinyatakan SUDAH DIVERIFIKASI oleh admin apabila tidak diabaikan dan
+ * kategorinya telah dipilih (sumber dana bersifat opsional).
+ * Hanya transaksi terverifikasi yang ditampilkan pada halaman publik.
  */
 export function isTransactionVerified(tx: {
   kategori?: string;
   statusKlasifikasi?: string;
 }): boolean {
+  if (isTransactionIgnored(tx)) return false;
   return Boolean((tx.kategori || '').trim() !== '');
+}
+
+/**
+ * Transaksi yang masih menunggu antrean verifikasi admin (bukan terverifikasi dan bukan diabaikan).
+ */
+export function isTransactionPending(tx: {
+  kategori?: string;
+  statusKlasifikasi?: string;
+}): boolean {
+  return !isTransactionIgnored(tx) && !isTransactionVerified(tx);
 }
 
 /**

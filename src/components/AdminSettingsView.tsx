@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import codeGsSource from '../../backend/Code.gs?raw';
+import { useTabPersistentState } from '../hooks/useTabPersistentState';
 import type {
   AppConfigData,
   BadgeColorKey,
@@ -94,7 +95,10 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   onSaveKategori,
   onSaveSumberDana,
 }) => {
-  const [section, setSection] = useState<SettingsSection>('umum');
+  const [section, setSection] = useTabPersistentState<SettingsSection>(
+    'admin-settings:section',
+    'umum'
+  );
 
   // 1. Koneksi GAS & Identitas Lembaga
   const [gasUrlInput, setGasUrlInput] = useState(gasUrl);
@@ -1195,7 +1199,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                           {sbr.idSumber}
                         </div>
                       </td>
-                      <td className="py-3.5 px-3 sm:px-4 text-slate-600 max-w-xs">
+                      <td className="py-3.5 px-3 sm:px-4 text-slate-600 whitespace-pre-wrap break-words">
                         {sbr.keterangan || '—'}
                       </td>
                       <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap">
@@ -1266,7 +1270,8 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
               </h2>
               <p className="text-xs text-slate-500 mt-1">
                 Lengkap {codeGsLineCount} baris — sudah mendukung simpan batch latar belakang,
-                kolom keterangan, 4 kategori kebutuhan kafalah, dan opsi duplikat.
+                status tolak/diabaikan, kolom keterangan, 4 kategori kebutuhan kafalah, dan opsi
+                duplikat.
               </p>
             </div>
 

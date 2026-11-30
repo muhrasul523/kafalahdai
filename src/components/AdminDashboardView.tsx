@@ -1,9 +1,10 @@
-import React, { useDeferredValue, useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo } from 'react';
 import {
   ArrowDownLeft,
   ArrowRight,
   ArrowUpDown,
   ArrowUpRight,
+  Ban,
   Calendar,
   CheckCircle2,
   Clock,
@@ -16,6 +17,7 @@ import {
   Search,
   Users,
 } from 'lucide-react';
+import { useTabPersistentState } from '../hooks/useTabPersistentState';
 import type {
   AppConfigData,
   KebutuhanKafalah,
@@ -31,8 +33,11 @@ import {
   formatRupiah,
   getCurrentPeriode,
   isKafalahOutflowCategory,
+  isTransactionIgnored,
+  isTransactionPending,
   isTransactionVerified,
   normalizeKebutuhanItem,
+  UNSET_SUMBER_LABEL,
 } from '../utils/formatters';
 
 type BreakdownSortKey =
@@ -41,6 +46,8 @@ type BreakdownSortKey =
   | 'count-desc'
   | 'name-asc'
   | 'name-desc';
+
+type AdminVerifFilterKey = 'ALL' | 'VERIFIED' | 'UNVERIFIED' | 'IGNORED' | 'ALL_RAW';
 
 interface AdminDashboardViewProps {
   config: AppConfigData;
@@ -54,6 +61,7 @@ interface AdminDashboardViewProps {
   logUploadList: LogUploadPdf[];
   loading: boolean;
   onGoToVerifyUnverified: () => void;
+  onGoToViewIgnored: () => void;
   onGoToImportPdf: () => void;
 }
 
@@ -77,17 +85,36 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   logUploadList,
   loading,
   onGoToVerifyUnverified,
+  onGoToViewIgnored,
   onGoToImportPdf,
 }) => {
   const currentPeriode = getCurrentPeriode();
 
-  const [verifFilter, setVerifFilter] = useState<'ALL' | 'VERIFIED' | 'UNVERIFIED'>('ALL');
-  const [tipeFilter, setTipeFilter] = useState<'ALL' | 'CR' | 'DB'>('ALL');
-  const [sumberFilter, setSumberFilter] = useState<string>('');
-  const [kategoriFilter, setKategoriFilter] = useState<string>('');
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [verifFilter, setVerifFilter] = useTabPersistentState<AdminVerifFilterKey>(
+    'admin-dashboard:verifFilter',
+    'ALL'
+  );
+  const [tipeFilter, setTipeFilter] = useTabPersistentState<'ALL' | 'CR' | 'DB'>(
+    'admin-dashboard:tipeFilter',
+    'ALL'
+  );
+  const [sumberFilter, setSumberFilter] = useTabPersistentState<string>(
+    'admin-dashboard:sumberFilter',
+    ''
+  );
+  const [kategoriFilter, setKategoriFilter] = useTabPersistentState<string>(
+    'admin-dashboard:kategoriFilter',
+    ''
+  );
+  const [searchQuery, setSearchQuery] = useTabPersistentState<string>(
+    'admin-dashboard:searchQuery',
+    ''
+  );
   const deferredSearch = useDeferredValue(searchQuery);
-  const [sortBy, setSortBy] = useState<BreakdownSortKey>('amount-desc');
+  const [sortBy, setSortBy] = useTabPersistentState<BreakdownSortKey>(
+    'admin-dashboard:sortBy',
+    'amount-desc'
+  );
 
   const categoryColorMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -134,6 +161,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       totalCount: periodBaseTx.length,
       verifiedCount: 0,
       unverifiedCount: 0,
+      ignoredCount: 0,
       verifiedCrCount: 0,
       verifiedCrAmount: 0,
       verifiedDbCount: 0,
@@ -142,6 +170,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       unverifiedCrAmount: 0,
       unverifiedDbCount: 0,
       unverifiedDbAmount: 0,
+      ignoredCrCount: 0,
+      ignoredCrAmount: 0,
+      ignoredDbCount: 0,
+      ignoredDbAmount: 0,
       allCrCount: 0,
       allCrAmount: 0,
       allDbCount: 0,
@@ -150,6 +182,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
     for (const tx of periodBaseTx) {
       const verified = isTransactionVerified(tx);
+      const ignored = isTransactionIgnored(tx);
+
       if (tx.tipe === 'CR') {
         verifStats.allCrCount++;
         verifStats.allCrAmount += tx.nominal;
@@ -167,6 +201,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           verifStats.verifiedDbCount++;
           verifStats.verifiedDbAmount += tx.nominal;
         }
+      } else if (ignored) {
+        verifStats.ignoredCount++;
+        if (tx.tipe === 'CR') {
+          verifStats.ignoredCrCount++;
+          verifStats.ignoredCrAmount += tx.nominal;
+        } else {
+          verifStats.ignoredDbCount++;
+          verifStats.ignoredDbAmount += tx.nominal;
+        }
       } else {
         verifStats.unverifiedCount++;
         if (tx.tipe === 'CR') {
@@ -179,16 +222,22 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       }
     }
 
+    const handledCount = verifStats.verifiedCount + verifStats.ignoredCount;
     const verifProgressPct =
       verifStats.totalCount > 0
-        ? (verifStats.verifiedCount / verifStats.totalCount) * 100
+        ? (handledCount / verifStats.totalCount) * 100
         : 100;
 
     // 2. Transaksi yang lolos seluruh filter Admin (untuk KPI detail & breakdown 3 kolom)
     const filteredTx = periodBaseTx.filter((tx) => {
       const verified = isTransactionVerified(tx);
+      const ignored = isTransactionIgnored(tx);
+      const pending = isTransactionPending(tx);
+
+      if (verifFilter === 'ALL' && ignored) return false;
       if (verifFilter === 'VERIFIED' && !verified) return false;
-      if (verifFilter === 'UNVERIFIED' && verified) return false;
+      if (verifFilter === 'UNVERIFIED' && !pending) return false;
+      if (verifFilter === 'IGNORED' && !ignored) return false;
       if (tipeFilter !== 'ALL' && tx.tipe !== tipeFilter) return false;
 
       if (kategoriFilter) {
@@ -253,13 +302,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         countCr++;
         totalDanaMasuk += tx.nominal;
 
-        const sumberKey = tx.sumberDana.trim() || 'Belum Ditandai Sumber Dana';
+        const sumberKey = tx.sumberDana.trim() || UNSET_SUMBER_LABEL;
         const curSumber = sumberMasukMap.get(sumberKey) ?? { amount: 0, count: 0 };
         curSumber.amount += tx.nominal;
         curSumber.count += 1;
         sumberMasukMap.set(sumberKey, curSumber);
 
-        const katKey = tx.kategori.trim() || 'Belum Diverifikasi (Tanpa Kategori)';
+        const katKey =
+          tx.kategori.trim() ||
+          (isTransactionIgnored(tx)
+            ? 'Ditolak / Diabaikan'
+            : 'Belum Diverifikasi (Tanpa Kategori)');
         const curKat = kategoriMasukMap.get(katKey) ?? { amount: 0, count: 0 };
         curKat.amount += tx.nominal;
         curKat.count += 1;
@@ -272,7 +325,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           realisasiKafalahKeluar += tx.nominal;
         }
 
-        const katKey = tx.kategori.trim() || 'Belum Diverifikasi (Tanpa Kategori)';
+        const katKey =
+          tx.kategori.trim() ||
+          (isTransactionIgnored(tx)
+            ? 'Ditolak / Diabaikan'
+            : 'Belum Diverifikasi (Tanpa Kategori)');
         const curKat = kategoriKeluarMap.get(katKey) ?? { amount: 0, count: 0 };
         curKat.amount += tx.nominal;
         curKat.count += 1;
@@ -324,12 +381,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       );
 
     // Hitungan global seluruh database (lintas semua periode)
-    const globalUnverifiedCount = transaksiList.filter((t) => !isTransactionVerified(t)).length;
+    const globalUnverifiedCount = transaksiList.filter((t) => isTransactionPending(t)).length;
+    const globalIgnoredCount = transaksiList.filter((t) => isTransactionIgnored(t)).length;
 
     return {
       verifStats,
       verifProgressPct,
       globalUnverifiedCount,
+      globalIgnoredCount,
       totalKebutuhan,
       totalPenerima,
       totalDanaMasuk,
@@ -434,16 +493,19 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         <div className="relative z-10 mt-5 pt-4 border-t border-white/15">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-2">
             <div className="text-xs text-emerald-100/90">
-              Progres Verifikasi Periode{' '}
+              Progres Peninjauan Periode{' '}
               <strong className="text-white">
                 {formatPeriodeLabel(selectedPeriode)}
               </strong>{' '}
-              ({formatNumberId(summary.verifStats.verifiedCount)} dari{' '}
-              {formatNumberId(summary.verifStats.totalCount)} transaksi)
+              ({formatNumberId(summary.verifStats.verifiedCount)} diverifikasi
+              {summary.verifStats.ignoredCount > 0 && (
+                <> · {formatNumberId(summary.verifStats.ignoredCount)} diabaikan</>
+              )}{' '}
+              dari {formatNumberId(summary.verifStats.totalCount)} transaksi)
             </div>
             <div className="text-sm font-extrabold font-mono-tabular text-white">
               {summary.verifStats.totalCount > 0
-                ? `${summary.verifProgressPct.toFixed(1)}% Terverifikasi`
+                ? `${summary.verifProgressPct.toFixed(1)}% Selesai Ditinjau`
                 : 'Belum ada transaksi'}
             </div>
           </div>
@@ -498,17 +560,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/70">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 divide-y md:divide-y-0 xl:divide-x divide-slate-200/70">
           {/* Kolom 1: Sudah Diverifikasi (Tampil di Publik) */}
-          <div className="pt-1 lg:pt-0 lg:pr-4 space-y-3 min-w-0">
+          <div className="pt-1 md:pt-0 xl:pr-4 space-y-3 min-w-0">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
                 <h3 className="text-sm font-bold text-emerald-900">
-                  Sudah Diverifikasi (Tayang Publik)
+                  Sudah Diverifikasi
                 </h3>
               </div>
-              <span className="text-sm font-extrabold font-mono-tabular text-emerald-800">
+              <span className="text-sm font-extrabold font-mono-tabular text-emerald-800 whitespace-nowrap">
                 {formatNumberId(summary.verifStats.verifiedCount)} tx
               </span>
             </div>
@@ -516,7 +578,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             <div className="space-y-2 text-xs">
               <div className="flex items-baseline justify-between gap-2 py-2 border-b border-slate-200/60">
                 <span className="text-slate-600">
-                  Kredit (CR) ·{' '}
+                  CR ·{' '}
                   <strong className="text-slate-800 tabular-nums">
                     {formatNumberId(summary.verifStats.verifiedCrCount)} tx
                   </strong>
@@ -527,7 +589,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </div>
               <div className="flex items-baseline justify-between gap-2 py-2">
                 <span className="text-slate-600">
-                  Debit (DB) ·{' '}
+                  DB ·{' '}
                   <strong className="text-slate-800 tabular-nums">
                     {formatNumberId(summary.verifStats.verifiedDbCount)} tx
                   </strong>
@@ -536,19 +598,22 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   {formatRupiah(summary.verifStats.verifiedDbAmount)}
                 </span>
               </div>
+              <p className="text-[11px] text-emerald-700/90">
+                Otomatis tayang di halaman Publik.
+              </p>
             </div>
           </div>
 
-          {/* Kolom 2: Belum Diverifikasi (Tersembunyi dari Publik) */}
-          <div className="pt-4 lg:pt-0 lg:px-4 space-y-3 min-w-0">
+          {/* Kolom 2: Belum Diverifikasi (Menunggu Admin) */}
+          <div className="pt-4 md:pt-0 xl:px-4 space-y-3 min-w-0">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <Clock className="w-4 h-4 text-amber-700 shrink-0" />
                 <h3 className="text-sm font-bold text-amber-900">
-                  Belum Diverifikasi (Draft Admin)
+                  Belum Diverifikasi
                 </h3>
               </div>
-              <span className="text-sm font-extrabold font-mono-tabular text-amber-800">
+              <span className="text-sm font-extrabold font-mono-tabular text-amber-800 whitespace-nowrap">
                 {formatNumberId(summary.verifStats.unverifiedCount)} tx
               </span>
             </div>
@@ -556,7 +621,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             <div className="space-y-2 text-xs">
               <div className="flex items-baseline justify-between gap-2 py-2 border-b border-slate-200/60">
                 <span className="text-slate-600">
-                  Kredit (CR) ·{' '}
+                  CR ·{' '}
                   <strong className="text-slate-800 tabular-nums">
                     {formatNumberId(summary.verifStats.unverifiedCrCount)} tx
                   </strong>
@@ -567,7 +632,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </div>
               <div className="flex items-baseline justify-between gap-2 py-2">
                 <span className="text-slate-600">
-                  Debit (DB) ·{' '}
+                  DB ·{' '}
                   <strong className="text-slate-800 tabular-nums">
                     {formatNumberId(summary.verifStats.unverifiedDbCount)} tx
                   </strong>
@@ -576,19 +641,74 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   {formatRupiah(summary.verifStats.unverifiedDbAmount)}
                 </span>
               </div>
+              <p className="text-[11px] text-amber-800/90">
+                Menunggu dipilih kategori atau diabaikan.
+              </p>
             </div>
           </div>
 
-          {/* Kolom 3: Total Gabungan Periode + Inventaris Database */}
-          <div className="pt-4 lg:pt-0 lg:pl-4 space-y-3 min-w-0">
+          {/* Kolom 3: Ditolak / Diabaikan (Tersembunyi dari Publik & Rekap) */}
+          <div className="pt-4 md:pt-0 xl:px-4 space-y-3 min-w-0">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <FileArchive className="w-4 h-4 text-sky-700 shrink-0" />
-                <h3 className="text-sm font-bold text-slate-900">
-                  Total Mutasi &amp; Data Sistem
+              <div className="flex items-center gap-2 min-w-0">
+                <Ban className="w-4 h-4 text-rose-700 shrink-0" />
+                <h3 className="text-sm font-bold text-rose-900">
+                  Ditolak / Diabaikan
                 </h3>
               </div>
-              <span className="text-sm font-extrabold font-mono-tabular text-slate-900">
+              <span className="text-sm font-extrabold font-mono-tabular text-rose-800 whitespace-nowrap">
+                {formatNumberId(summary.verifStats.ignoredCount)} tx
+              </span>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <div className="flex items-baseline justify-between gap-2 py-2 border-b border-slate-200/60">
+                <span className="text-slate-600">
+                  CR ·{' '}
+                  <strong className="text-slate-800 tabular-nums">
+                    {formatNumberId(summary.verifStats.ignoredCrCount)} tx
+                  </strong>
+                </span>
+                <span className="font-mono-tabular font-bold text-rose-800 whitespace-nowrap">
+                  {formatRupiah(summary.verifStats.ignoredCrAmount)}
+                </span>
+              </div>
+              <div className="flex items-baseline justify-between gap-2 py-2">
+                <span className="text-slate-600">
+                  DB ·{' '}
+                  <strong className="text-slate-800 tabular-nums">
+                    {formatNumberId(summary.verifStats.ignoredDbCount)} tx
+                  </strong>
+                </span>
+                <span className="font-mono-tabular font-bold text-rose-800 whitespace-nowrap">
+                  {formatRupiah(summary.verifStats.ignoredDbAmount)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px]">
+                <span className="text-slate-500">Tidak tayang di Publik</span>
+                {(summary.verifStats.ignoredCount > 0 || summary.globalIgnoredCount > 0) && (
+                  <button
+                    type="button"
+                    onClick={onGoToViewIgnored}
+                    className="font-semibold text-rose-700 hover:underline cursor-pointer whitespace-nowrap"
+                  >
+                    Tinjau ({formatNumberId(summary.globalIgnoredCount)}) →
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Kolom 4: Total Gabungan Periode + Inventaris Database */}
+          <div className="pt-4 md:pt-0 xl:pl-4 space-y-3 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <FileArchive className="w-4 h-4 text-sky-700 shrink-0" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  Total Mutasi &amp; Sistem
+                </h3>
+              </div>
+              <span className="text-sm font-extrabold font-mono-tabular text-slate-900 whitespace-nowrap">
                 {formatNumberId(summary.verifStats.totalCount)} tx
               </span>
             </div>
@@ -616,10 +736,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   {formatRupiah(summary.verifStats.allDbAmount)}
                 </span>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-500 tabular-nums">
-                <span>{formatNumberId(logUploadList.length)} arsip PDF</span>
+              <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5 text-[11px] text-slate-500 tabular-nums">
+                <span>{formatNumberId(logUploadList.length)} PDF</span>
                 <span aria-hidden="true">·</span>
-                <span>{formatNumberId(masterKategori.filter((k) => k.aktif).length)} kategori</span>
+                <span>{formatNumberId(masterKategori.filter((k) => k.aktif).length)} kat</span>
                 <span aria-hidden="true">·</span>
                 <span>{formatNumberId(masterSumberDana.filter((s) => s.aktif).length)} sumber</span>
               </div>
@@ -682,15 +802,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
           <select
             value={verifFilter}
-            onChange={(e) =>
-              setVerifFilter(e.target.value as 'ALL' | 'VERIFIED' | 'UNVERIFIED')
-            }
+            onChange={(e) => setVerifFilter(e.target.value as AdminVerifFilterKey)}
             aria-label="Filter status verifikasi"
             className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
           >
-            <option value="ALL">Semua Status Verifikasi</option>
+            <option value="ALL">Aktif (Kecuali Diabaikan)</option>
             <option value="VERIFIED">Sudah Diverifikasi (Publik)</option>
             <option value="UNVERIFIED">Belum Diverifikasi</option>
+            <option value="IGNORED">Ditolak / Diabaikan</option>
+            <option value="ALL_RAW">Semua (Termasuk Diabaikan)</option>
           </select>
 
           <select
@@ -711,7 +831,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
           >
             <option value="">Semua Sumber Dana</option>
-            <option value="__UNSET__">Belum Ditandai Sumber</option>
+            <option value="__UNSET__">{UNSET_SUMBER_LABEL}</option>
             {allSumberOptions.map((nama) => (
               <option key={nama} value={nama}>
                 {nama}
@@ -833,7 +953,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <h2 className="text-base font-bold text-slate-900">
                 Dana Masuk per Sumber
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">Rekap CR sesuai filter</p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Termasuk transaksi CR tanpa sumber dana (opsional)
+              </p>
             </div>
             <Landmark className="w-4 h-4 text-emerald-700 shrink-0 mt-1" />
           </div>

@@ -393,7 +393,10 @@ function handleGetInitialData_() {
     var kategori = String(row.Kategori || '').trim();
     var sumberDana = String(row.Sumber_Dana || '').trim();
     var keterangan = String(row.Keterangan_Manual || '').trim();
-    var status = kategori !== '' ? 'Sudah Diverifikasi' : 'Belum Diverifikasi';
+    var rawStatus = String(row.Status_Klasifikasi || '').trim();
+    var status = rawStatus === 'Diabaikan'
+      ? 'Diabaikan'
+      : (kategori !== '' ? 'Sudah Diverifikasi' : 'Belum Diverifikasi');
 
     return {
       txId: String(row.Tx_ID || ''),
@@ -830,6 +833,7 @@ function handleBatchUpdateTransaksi_(payload) {
     if (!patch) continue;
 
     var rowTipe = String(row[colTipe - 1] || '').toUpperCase();
+    var existingStatus = String(row[colStatus - 1] || '').trim();
     var finalKategori = typeof patch.kategori === 'string'
       ? String(patch.kategori).trim()
       : String(row[colKategori - 1] || '').trim();
@@ -844,7 +848,22 @@ function handleBatchUpdateTransaksi_(payload) {
       ? String(patch.keterangan).trim()
       : (colKeterangan ? String(row[colKeterangan - 1] || '').trim() : '');
 
-    var finalStatus = finalKategori !== '' ? 'Sudah Diverifikasi' : 'Belum Diverifikasi';
+    var finalStatus;
+    if (patch.statusKlasifikasi === 'Diabaikan') {
+      finalStatus = 'Diabaikan';
+      finalKategori = '';
+    } else if (patch.statusKlasifikasi === 'Belum Diverifikasi') {
+      finalStatus = 'Belum Diverifikasi';
+      if (typeof patch.kategori !== 'string') {
+        finalKategori = '';
+      }
+    } else if (finalKategori !== '') {
+      finalStatus = 'Sudah Diverifikasi';
+    } else if (typeof patch.kategori === 'string' && finalKategori === '') {
+      finalStatus = 'Belum Diverifikasi';
+    } else {
+      finalStatus = existingStatus === 'Diabaikan' ? 'Diabaikan' : 'Belum Diverifikasi';
+    }
 
     row[colKategori - 1] = finalKategori;
     row[colSumber - 1] = finalSumber;
@@ -933,7 +952,10 @@ function handleUpdateTransaksiKlasifikasi_(payload) {
       ? 'Sudah Diverifikasi'
       : 'Belum Diverifikasi';
 
-    if (
+    if (payload.statusKlasifikasi === 'Diabaikan') {
+      finalStatus = 'Diabaikan';
+      finalKategori = '';
+    } else if (
       payload.statusKlasifikasi === 'Belum Diverifikasi' ||
       payload.statusKlasifikasi === 'Sudah Diverifikasi' ||
       payload.statusKlasifikasi === 'Belum Ditandai' ||

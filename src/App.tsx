@@ -12,6 +12,7 @@ import { KafalahRecapView } from './components/KafalahRecapView';
 import { PublicTransactionsView } from './components/PublicTransactionsView';
 import { ToastNotification } from './components/ToastNotification';
 import { createInitialSeedDataset } from './data/initialSeedData';
+import { useTabPersistentState } from './hooks/useTabPersistentState';
 import * as api from './services/apiService';
 import type {
   AdminTab,
@@ -29,7 +30,11 @@ import {
   applyDynamicFavicon,
   setCachedLogoDataUrl,
 } from './utils/brandingAssets';
-import { getCurrentPeriode, isTransactionVerified } from './utils/formatters';
+import {
+  getCurrentPeriode,
+  isTransactionPending,
+  isTransactionVerified,
+} from './utils/formatters';
 
 export default function App() {
   const currentPeriode = getCurrentPeriode();
@@ -49,16 +54,22 @@ export default function App() {
   );
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
-  // Role & Navigation
+  // Role & Navigation (persisten saat berpindah tab)
   const [role, setRole] = useState<AppRole>('public');
   const [adminCode, setAdminCode] = useState<string>('');
-  const [publicTab, setPublicTab] = useState<PublicTab>('dashboard');
-  const [adminTab, setAdminTab] = useState<AdminTab>('dashboard');
-  const [adminTxInitialFilter, setAdminTxInitialFilter] = useState<'ALL' | 'UNSET' | 'SET'>('ALL');
+  const [publicTab, setPublicTab] = useTabPersistentState<PublicTab>('app:publicTab', 'dashboard');
+  const [adminTab, setAdminTab] = useTabPersistentState<AdminTab>('app:adminTab', 'dashboard');
+  const [adminTxJumpRequest, setAdminTxJumpRequest] = useState<{
+    status: 'UNSET' | 'IGNORED';
+    seq: number;
+  } | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
 
-  // Default periode dashboard selalu bulan ini / berjalan (YYYY-MM)
-  const [selectedPeriode, setSelectedPeriode] = useState<string>(currentPeriode);
+  // Default periode dashboard selalu bulan ini / berjalan (YYYY-MM), persisten antar tab
+  const [selectedPeriode, setSelectedPeriode] = useTabPersistentState<string>(
+    'app:selectedPeriode',
+    currentPeriode
+  );
 
   // Toasts
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -175,9 +186,10 @@ export default function App() {
     [dataset.transaksi]
   );
 
+  // Hitungan badge "Verifikasi (N)" HANYA menghitung yang masih menunggu (tidak termasuk Diabaikan)
   const unverifiedTotalCount = useMemo(
-    () => dataset.transaksi.length - verifiedTransaksiList.length,
-    [dataset.transaksi.length, verifiedTransaksiList.length]
+    () => dataset.transaksi.filter((tx) => isTransactionPending(tx)).length,
+    [dataset.transaksi]
   );
 
   const existingTxIdSet = useMemo(
@@ -232,7 +244,12 @@ export default function App() {
   };
 
   const openVerificationQueue = () => {
-    setAdminTxInitialFilter('UNSET');
+    setAdminTxJumpRequest((prev) => ({ status: 'UNSET', seq: (prev?.seq ?? 0) + 1 }));
+    setAdminTab('kelola-transaksi');
+  };
+
+  const openIgnoredQueue = () => {
+    setAdminTxJumpRequest((prev) => ({ status: 'IGNORED', seq: (prev?.seq ?? 0) + 1 }));
     setAdminTab('kelola-transaksi');
   };
 
@@ -330,15 +347,19 @@ export default function App() {
   const handleQueueRowPatch = useCallback(
     (
       txId: string,
-      patch: { kategori?: string; sumberDana?: string; keterangan?: string }
+      patch: {
+        kategori?: string;
+        sumberDana?: string;
+        keterangan?: string;
+        statusKlasifikasi?: StatusKlasifikasi;
+      }
     ) => {
       // 1. Update UI + cache lokal seketika (0ms)
       updateDatasetOptimistic((prev) => ({
         ...prev,
         transaksi: prev.transaksi.map((tx) => {
           if (tx.txId !== txId) return tx;
-          const nextKategori =
-            patch.kategori !== undefined ? patch.kategori.trim() : tx.kategori;
+
           const nextSumber =
             tx.tipe === 'CR'
               ? patch.sumberDana !== undefined
@@ -347,8 +368,28 @@ export default function App() {
               : '';
           const nextKeterangan =
             patch.keterangan !== undefined ? patch.keterangan.trim() : tx.keterangan;
-          const computedStatus: StatusKlasifikasi =
-            nextKategori !== '' ? 'Sudah Diverifikasi' : 'Belum Diverifikasi';
+
+          let nextKategori = tx.kategori;
+          let computedStatus: StatusKlasifikasi = tx.statusKlasifikasi;
+
+          if (patch.statusKlasifikasi === 'Diabaikan') {
+            nextKategori = '';
+            computedStatus = 'Diabaikan';
+          } else if (patch.statusKlasifikasi === 'Belum Diverifikasi') {
+            nextKategori = '';
+            computedStatus = 'Belum Diverifikasi';
+          } else if (patch.kategori !== undefined) {
+            nextKategori = patch.kategori.trim();
+            computedStatus =
+              nextKategori !== '' ? 'Sudah Diverifikasi' : 'Belum Diverifikasi';
+          } else {
+            computedStatus =
+              tx.statusKlasifikasi === 'Diabaikan'
+                ? 'Diabaikan'
+                : nextKategori.trim() !== ''
+                  ? 'Sudah Diverifikasi'
+                  : 'Belum Diverifikasi';
+          }
 
           return {
             ...tx,
@@ -360,12 +401,25 @@ export default function App() {
         }),
       }));
 
-      // 2. Gabungkan patch ke antrean background
+      // 2. Gabungkan patch ke antrean background dengan konsistensi status
       const existing = pendingPatchesRef.current.get(txId) ?? { txId };
-      pendingPatchesRef.current.set(txId, {
+      const merged: TransaksiPatchItem = {
         ...existing,
         ...patch,
-      });
+      };
+      if (patch.statusKlasifikasi === 'Diabaikan') {
+        merged.kategori = '';
+        merged.statusKlasifikasi = 'Diabaikan';
+      } else if (patch.statusKlasifikasi === 'Belum Diverifikasi') {
+        merged.kategori = '';
+        merged.statusKlasifikasi = 'Belum Diverifikasi';
+      } else if (patch.kategori !== undefined) {
+        const trimmedKat = patch.kategori.trim();
+        merged.kategori = trimmedKat;
+        merged.statusKlasifikasi =
+          trimmedKat !== '' ? 'Sudah Diverifikasi' : 'Belum Diverifikasi';
+      }
+      pendingPatchesRef.current.set(txId, merged);
 
       // 3. Tampilkan ikon loading kecil di baris terkait
       const existingClearTimer = savedClearTimersRef.current.get(txId);
@@ -401,6 +455,7 @@ export default function App() {
       kategori?: string;
       sumberDana?: string;
       keterangan?: string;
+      statusKlasifikasi?: StatusKlasifikasi;
     }) => {
       if (params.txIds.length === 0) return;
       const targetSet = new Set(params.txIds);
@@ -409,8 +464,7 @@ export default function App() {
         ...prev,
         transaksi: prev.transaksi.map((tx) => {
           if (!targetSet.has(tx.txId)) return tx;
-          const nextKategori =
-            params.kategori !== undefined ? params.kategori.trim() : tx.kategori;
+
           const nextSumber =
             tx.tipe === 'CR'
               ? params.sumberDana !== undefined
@@ -419,8 +473,28 @@ export default function App() {
               : '';
           const nextKeterangan =
             params.keterangan !== undefined ? params.keterangan.trim() : tx.keterangan;
-          const computedStatus: StatusKlasifikasi =
-            nextKategori !== '' ? 'Sudah Diverifikasi' : 'Belum Diverifikasi';
+
+          let nextKategori = tx.kategori;
+          let computedStatus: StatusKlasifikasi = tx.statusKlasifikasi;
+
+          if (params.statusKlasifikasi === 'Diabaikan') {
+            nextKategori = '';
+            computedStatus = 'Diabaikan';
+          } else if (params.statusKlasifikasi === 'Belum Diverifikasi') {
+            nextKategori = '';
+            computedStatus = 'Belum Diverifikasi';
+          } else if (params.kategori !== undefined) {
+            nextKategori = params.kategori.trim();
+            computedStatus =
+              nextKategori !== '' ? 'Sudah Diverifikasi' : 'Belum Diverifikasi';
+          } else {
+            computedStatus =
+              tx.statusKlasifikasi === 'Diabaikan'
+                ? 'Diabaikan'
+                : nextKategori.trim() !== ''
+                  ? 'Sudah Diverifikasi'
+                  : 'Belum Diverifikasi';
+          }
 
           return {
             ...tx,
@@ -435,9 +509,22 @@ export default function App() {
       params.txIds.forEach((txId) => {
         const existing = pendingPatchesRef.current.get(txId) ?? { txId };
         const merged: TransaksiPatchItem = { ...existing };
-        if (params.kategori !== undefined) merged.kategori = params.kategori;
         if (params.sumberDana !== undefined) merged.sumberDana = params.sumberDana;
         if (params.keterangan !== undefined) merged.keterangan = params.keterangan;
+
+        if (params.statusKlasifikasi === 'Diabaikan') {
+          merged.kategori = '';
+          merged.statusKlasifikasi = 'Diabaikan';
+        } else if (params.statusKlasifikasi === 'Belum Diverifikasi') {
+          merged.kategori = '';
+          merged.statusKlasifikasi = 'Belum Diverifikasi';
+        } else if (params.kategori !== undefined) {
+          const trimmedKat = params.kategori.trim();
+          merged.kategori = trimmedKat;
+          merged.statusKlasifikasi =
+            trimmedKat !== '' ? 'Sudah Diverifikasi' : 'Belum Diverifikasi';
+        }
+
         pendingPatchesRef.current.set(txId, merged);
 
         const prevTimer = savedClearTimersRef.current.get(txId);
@@ -825,12 +912,7 @@ export default function App() {
                     <button
                       key={item.key}
                       type="button"
-                      onClick={() => {
-                        if (item.key === 'kelola-transaksi') {
-                          setAdminTxInitialFilter('ALL');
-                        }
-                        setAdminTab(item.key);
-                      }}
+                      onClick={() => setAdminTab(item.key)}
                       className={`py-1.5 border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
                         active
                           ? 'border-emerald-700 text-emerald-800'
@@ -916,12 +998,7 @@ export default function App() {
                   <button
                     key={item.key}
                     type="button"
-                    onClick={() => {
-                      if (item.key === 'kelola-transaksi') {
-                        setAdminTxInitialFilter('ALL');
-                      }
-                      setAdminTab(item.key);
-                    }}
+                    onClick={() => setAdminTab(item.key)}
                     className={`py-1 border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
                       active
                         ? 'border-emerald-700 text-emerald-800'
@@ -994,6 +1071,7 @@ export default function App() {
                 logUploadList={dataset.logUploadPdf}
                 loading={loading}
                 onGoToVerifyUnverified={openVerificationQueue}
+                onGoToViewIgnored={openIgnoredQueue}
                 onGoToImportPdf={() => setAdminTab('import-pdf')}
               />
             )}
@@ -1021,7 +1099,7 @@ export default function App() {
                 transaksiList={dataset.transaksi}
                 availablePeriodes={availablePeriodesAdmin}
                 defaultPeriode={selectedPeriode}
-                initialStatusFilter={adminTxInitialFilter}
+                statusJumpRequest={adminTxJumpRequest}
                 masterKategori={dataset.masterKategori}
                 masterSumberDana={dataset.masterSumberDana}
                 rowSaveStatuses={rowSaveStatuses}

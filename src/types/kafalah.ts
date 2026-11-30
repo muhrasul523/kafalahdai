@@ -17,6 +17,7 @@ export type BerlakuUntuk = 'CR' | 'DB' | 'Keduanya';
 export type StatusKlasifikasi =
   | 'Belum Diverifikasi'
   | 'Sudah Diverifikasi'
+  | 'Diabaikan'
   | 'Belum Ditandai'
   | 'Sudah Ditandai';
 
@@ -142,6 +143,7 @@ export interface TransaksiPatchItem {
   kategori?: string;
   sumberDana?: string;
   keterangan?: string;
+  statusKlasifikasi?: StatusKlasifikasi;
 }
 
 export type RowSaveStatus = 'idle' | 'saving' | 'saved' | 'error';

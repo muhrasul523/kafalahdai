@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef } from 'react';
 import {
   ArrowUpDown,
   ChevronLeft,
@@ -6,6 +6,7 @@ import {
   RotateCcw,
   Search,
 } from 'lucide-react';
+import { useTabPersistentState } from '../hooks/useTabPersistentState';
 import type {
   MasterKategori,
   MasterSumberDana,
@@ -18,6 +19,7 @@ import {
   formatRupiah,
   formatTanggalDisplay,
   getCurrentPeriode,
+  UNSET_SUMBER_LABEL,
 } from '../utils/formatters';
 
 type TxSortKey =
@@ -46,20 +48,47 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
   masterSumberDana,
 }) => {
   const currentPeriode = getCurrentPeriode();
-  const [periodeFilter, setPeriodeFilter] = useState<string>(defaultPeriode);
-  const [tipeFilter, setTipeFilter] = useState<'ALL' | 'CR' | 'DB'>('ALL');
-  const [kategoriFilter, setKategoriFilter] = useState<string>('');
-  const [sumberFilter, setSumberFilter] = useState<string>('');
-  const [searchQuery, setSearchQuery] = useState<string>('');
+
+  const [periodeFilter, setPeriodeFilter] = useTabPersistentState<string>(
+    'public-tx:periode',
+    defaultPeriode
+  );
+  const [tipeFilter, setTipeFilter] = useTabPersistentState<'ALL' | 'CR' | 'DB'>(
+    'public-tx:tipe',
+    'ALL'
+  );
+  const [kategoriFilter, setKategoriFilter] = useTabPersistentState<string>(
+    'public-tx:kategori',
+    ''
+  );
+  const [sumberFilter, setSumberFilter] = useTabPersistentState<string>(
+    'public-tx:sumber',
+    ''
+  );
+  const [searchQuery, setSearchQuery] = useTabPersistentState<string>(
+    'public-tx:search',
+    ''
+  );
   const deferredSearch = useDeferredValue(searchQuery);
-  const [sortBy, setSortBy] = useState<TxSortKey>('date-desc');
+  const [sortBy, setSortBy] = useTabPersistentState<TxSortKey>(
+    'public-tx:sort',
+    'date-desc'
+  );
+  const [page, setPage] = useTabPersistentState<number>('public-tx:page', 1);
+  const [showAllRows, setShowAllRows] = useTabPersistentState<boolean>(
+    'public-tx:showAll',
+    false
+  );
 
-  const [page, setPage] = useState<number>(1);
-  const [showAllRows, setShowAllRows] = useState<boolean>(false);
-
+  // Reset halaman hanya ketika pengguna mengubah filter, bukan saat remount ganti tab
+  const filterSignature = `${periodeFilter}|${tipeFilter}|${kategoriFilter}|${sumberFilter}|${deferredSearch}|${sortBy}`;
+  const prevFilterSigRef = useRef<string>(filterSignature);
   useEffect(() => {
-    setPage(1);
-  }, [periodeFilter, tipeFilter, kategoriFilter, sumberFilter, deferredSearch, sortBy]);
+    if (prevFilterSigRef.current !== filterSignature) {
+      prevFilterSigRef.current = filterSignature;
+      setPage(1);
+    }
+  }, [filterSignature, setPage]);
 
   const categoryColorMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -252,7 +281,7 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
             className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
           >
             <option value="">Semua Sumber Dana</option>
-            <option value="__UNSET__">Belum Ditandai Sumber</option>
+            <option value="__UNSET__">{UNSET_SUMBER_LABEL}</option>
             {allSumberOptions.map((nama) => (
               <option key={nama} value={nama}>
                 {nama}
@@ -344,7 +373,7 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
                 <thead>
                   <tr className="border-b border-slate-200/80 bg-slate-50/80 text-[11px] font-semibold text-slate-500">
                     <th className="py-3.5 px-5">Tanggal &amp; Jam</th>
-                    <th className="py-3.5 px-4">Uraian &amp; Keterangan</th>
+                    <th className="py-3.5 px-4">Uraian &amp; Keterangan (Lengkap)</th>
                     <th className="py-3.5 px-4">Kategori &amp; Sumber Dana</th>
                     <th className="py-3.5 px-4 text-right">Tipe</th>
                     <th className="py-3.5 px-4 text-right">Nominal</th>
@@ -368,33 +397,33 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
                             {tx.jam}
                           </div>
                         </td>
-                        <td className="py-3.5 px-4 align-top max-w-md">
-                          <p className="text-slate-800 font-medium leading-snug break-words">
+                        <td className="py-3.5 px-4 align-top min-w-[280px]">
+                          <p className="text-slate-800 font-medium leading-relaxed whitespace-pre-wrap break-words">
                             {tx.deskripsi}
                           </p>
                           {tx.keterangan && (
-                            <p className="text-xs text-emerald-800 bg-emerald-50/70 inline-block px-2 py-0.5 rounded-md mt-1 break-words">
-                              Ket: {tx.keterangan}
+                            <p className="text-xs text-emerald-900 bg-emerald-50/80 border border-emerald-200/70 px-2.5 py-1.5 rounded-lg mt-1.5 leading-relaxed whitespace-pre-wrap break-words">
+                              <strong className="font-semibold">Keterangan:</strong> {tx.keterangan}
                             </p>
                           )}
-                          <p className="text-xs text-slate-400 font-mono-tabular mt-1">
+                          <p className="text-xs text-slate-400 font-mono-tabular mt-1 break-all">
                             {tx.ftNumber ? tx.ftNumber : 'Non-FT / Otomatis Bank'}
                           </p>
                         </td>
-                        <td className="py-3.5 px-4 align-top">
+                        <td className="py-3.5 px-4 align-top min-w-[180px]">
                           <div className="text-xs space-y-1">
                             <p
-                              className={`font-semibold ${
+                              className={`font-semibold break-words ${
                                 tx.kategori ? badgeStyle.textClass : 'text-slate-400 italic'
                               }`}
                             >
                               {tx.kategori || 'Belum ditandai'}
                             </p>
                             {tx.tipe === 'CR' && (
-                              <p className="text-slate-500">
+                              <p className="text-slate-500 break-words">
                                 Sumber:{' '}
                                 <span className="font-medium text-slate-700">
-                                  {tx.sumberDana || 'Belum ditandai'}
+                                  {tx.sumberDana || 'Tanpa sumber (belum diisi)'}
                                 </span>
                               </p>
                             )}
@@ -427,7 +456,7 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
               </table>
             </div>
 
-            {/* Mobile Card List (Anti-Overlap) */}
+            {/* Mobile Card List (Anti-Overlap & Tampil Lengkap) */}
             <div className="md:hidden divide-y divide-slate-200/70">
               {visibleList.map((tx) => {
                 const colorKey = categoryColorMap.get(tx.kategori) || 'slate';
@@ -452,13 +481,13 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
                       </span>
                     </div>
 
-                    <p className="text-sm font-medium text-slate-800 leading-snug break-words">
+                    <p className="text-sm font-medium text-slate-800 leading-relaxed whitespace-pre-wrap break-words">
                       {tx.deskripsi}
                     </p>
 
                     {tx.keterangan && (
-                      <p className="text-xs text-emerald-800 bg-emerald-50/80 px-2.5 py-1 rounded-lg break-words">
-                        Ket: {tx.keterangan}
+                      <p className="text-xs text-emerald-900 bg-emerald-50/80 border border-emerald-200/70 px-2.5 py-1.5 rounded-lg leading-relaxed whitespace-pre-wrap break-words">
+                        <strong className="font-semibold">Keterangan:</strong> {tx.keterangan}
                       </p>
                     )}
 
@@ -467,10 +496,12 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
                         <span className={`font-semibold ${badgeStyle.textClass}`}>
                           {tx.kategori || 'Belum ditandai'}
                         </span>
-                        {tx.tipe === 'CR' && tx.sumberDana && (
+                        {tx.tipe === 'CR' && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="break-words">{tx.sumberDana}</span>
+                            <span className="break-words">
+                              {tx.sumberDana || 'Tanpa sumber'}
+                            </span>
                           </>
                         )}
                       </div>

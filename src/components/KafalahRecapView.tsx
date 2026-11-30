@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import {
   ArrowDownLeft,
   ArrowRight,
@@ -11,6 +11,7 @@ import {
   Scale,
   Users,
 } from 'lucide-react';
+import { useTabPersistentState } from '../hooks/useTabPersistentState';
 import type { KebutuhanKafalah, MutasiTransaksi } from '../types/kafalah';
 import {
   formatNumberId,
@@ -20,6 +21,7 @@ import {
   getNextPeriode,
   getPrevPeriode,
   isKafalahOutflowCategory,
+  isTransactionIgnored,
   isTransactionVerified,
   normalizeKebutuhanItem,
 } from '../utils/formatters';
@@ -53,15 +55,30 @@ export const KafalahRecapView: React.FC<KafalahRecapViewProps> = ({
   kebutuhanList,
   transaksiList,
 }) => {
-  const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
-  const [yearFilter, setYearFilter] = useState<string>('');
-  const [includeUnverifiedAdmin, setIncludeUnverifiedAdmin] = useState<boolean>(false);
-  const [expandedPeriode, setExpandedPeriode] = useState<string | null>(null);
+  const keyPrefix = isAdmin ? 'admin-kafalah-recap' : 'public-kafalah-recap';
+  const [sortOrder, setSortOrder] = useTabPersistentState<'desc' | 'asc'>(
+    `${keyPrefix}:sortOrder`,
+    'desc'
+  );
+  const [yearFilter, setYearFilter] = useTabPersistentState<string>(
+    `${keyPrefix}:yearFilter`,
+    ''
+  );
+  const [includeUnverifiedAdmin, setIncludeUnverifiedAdmin] = useTabPersistentState<boolean>(
+    `${keyPrefix}:includeUnverified`,
+    false
+  );
+  const [expandedPeriode, setExpandedPeriode] = useTabPersistentState<string | null>(
+    `${keyPrefix}:expandedPeriode`,
+    null
+  );
 
-  // Di Publik selalu hanya transaksi terverifikasi; di Admin default terverifikasi (bisa toggle lihat draft)
+  // Di Publik selalu hanya transaksi terverifikasi; di Admin default terverifikasi (bisa toggle lihat draft, transaksi Diabaikan tetap dikecualikan)
   const effectiveTransaksi = useMemo(() => {
     if (!isAdmin) return transaksiList;
-    if (includeUnverifiedAdmin) return transaksiList;
+    if (includeUnverifiedAdmin) {
+      return transaksiList.filter((tx) => !isTransactionIgnored(tx));
+    }
     return transaksiList.filter((tx) => isTransactionVerified(tx));
   }, [isAdmin, includeUnverifiedAdmin, transaksiList]);
 

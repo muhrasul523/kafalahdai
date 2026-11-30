@@ -16,6 +16,7 @@ import {
   ShieldAlert,
   Upload,
 } from 'lucide-react';
+import { useTabPersistentState } from '../hooks/useTabPersistentState';
 import type { DuplicateCheckItemResult } from '../services/apiService';
 import type {
   AppConfigData,
@@ -78,7 +79,10 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
   const [totalPages, setTotalPages] = useState<number>(0);
   const [detectedAccount, setDetectedAccount] = useState<string>('');
   const [parsedRows, setParsedRows] = useState<ParsedBsiTransaction[]>([]);
-  const [filterStatus, setFilterStatus] = useState<'ALL' | 'NEW' | 'DUP'>('ALL');
+  const [filterStatus, setFilterStatus] = useTabPersistentState<'ALL' | 'NEW' | 'DUP'>(
+    'admin-import:filterStatus',
+    'ALL'
+  );
 
   // Konfirmasi duplikat: apakah admin sudah memilih keputusan untuk baris duplikat
   const [dupDecisionConfirmed, setDupDecisionConfirmed] = useState<boolean>(false);
@@ -752,9 +756,11 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
                     <td className="py-3 px-4 whitespace-nowrap font-mono-tabular text-slate-600 align-top">
                       {tx.ftNumber || 'Non-FT'}
                     </td>
-                    <td className="py-3 px-4 max-w-md align-top">
-                      <p className="text-slate-800 leading-snug">{tx.deskripsi}</p>
-                      <p className="text-[10px] text-slate-400 font-mono-tabular mt-0.5 truncate max-w-xs">
+                    <td className="py-3 px-4 min-w-[270px] align-top">
+                      <p className="text-slate-800 leading-snug whitespace-pre-wrap break-words">
+                        {tx.deskripsi}
+                      </p>
+                      <p className="text-[10px] text-slate-400 font-mono-tabular mt-0.5 break-all">
                         ID: {tx.txId}
                       </p>
                     </td>

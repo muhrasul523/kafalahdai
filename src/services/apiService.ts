@@ -517,7 +517,7 @@ export async function batchUpdateTransaksi(params: {
     const patch = patchMap.get(tx.txId);
     if (!patch) return tx;
     updatedCount++;
-    const nextKategori =
+    let nextKategori =
       patch.kategori !== undefined ? patch.kategori.trim() : tx.kategori;
     const nextSumber =
       tx.tipe === 'CR'
@@ -528,8 +528,21 @@ export async function batchUpdateTransaksi(params: {
     const nextKeterangan =
       patch.keterangan !== undefined ? patch.keterangan.trim() : tx.keterangan;
 
-    const computedStatus: StatusKlasifikasi =
-      nextKategori !== '' ? 'Sudah Diverifikasi' : 'Belum Diverifikasi';
+    let computedStatus: StatusKlasifikasi;
+    if (patch.statusKlasifikasi === 'Diabaikan') {
+      computedStatus = 'Diabaikan';
+      nextKategori = '';
+    } else if (patch.statusKlasifikasi === 'Belum Diverifikasi') {
+      computedStatus = 'Belum Diverifikasi';
+      if (patch.kategori === undefined) nextKategori = '';
+    } else if (nextKategori !== '') {
+      computedStatus = 'Sudah Diverifikasi';
+    } else if (patch.kategori !== undefined && nextKategori === '') {
+      computedStatus = 'Belum Diverifikasi';
+    } else {
+      computedStatus =
+        tx.statusKlasifikasi === 'Diabaikan' ? 'Diabaikan' : 'Belum Diverifikasi';
+    }
 
     return {
       ...tx,
@@ -570,7 +583,7 @@ export async function updateTransaksiKlasifikasi(params: {
   dataset.transaksi = dataset.transaksi.map((tx) => {
     if (!targetSet.has(tx.txId)) return tx;
     updatedCount++;
-    const nextKategori = params.kategori !== undefined ? params.kategori.trim() : tx.kategori;
+    let nextKategori = params.kategori !== undefined ? params.kategori.trim() : tx.kategori;
     const nextSumber =
       tx.tipe === 'CR'
         ? params.sumberDana !== undefined
@@ -580,15 +593,21 @@ export async function updateTransaksiKlasifikasi(params: {
     const nextKeterangan =
       params.keterangan !== undefined ? params.keterangan.trim() : tx.keterangan;
 
-    const computedStatus: StatusKlasifikasi =
+    let computedStatus: StatusKlasifikasi =
       nextKategori !== '' ? 'Sudah Diverifikasi' : 'Belum Diverifikasi';
+    if (params.statusKlasifikasi === 'Diabaikan') {
+      computedStatus = 'Diabaikan';
+      nextKategori = '';
+    } else if (params.statusKlasifikasi) {
+      computedStatus = params.statusKlasifikasi;
+    }
 
     return {
       ...tx,
       kategori: nextKategori,
       sumberDana: nextSumber,
       keterangan: nextKeterangan,
-      statusKlasifikasi: params.statusKlasifikasi ?? computedStatus,
+      statusKlasifikasi: computedStatus,
     };
   });
 
