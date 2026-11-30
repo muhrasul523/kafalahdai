@@ -20,8 +20,10 @@ import type {
   PublicTab,
   ToastMessage,
 } from './types/kafalah';
+import { getCurrentPeriode } from './utils/formatters';
 
 export default function App() {
+  const currentPeriode = getCurrentPeriode();
   const [dataset, setDataset] = useState<AppDataset>(() => createInitialSeedDataset());
   const [dataSource, setDataSource] = useState<'live-gas' | 'local-preview'>('local-preview');
   const [gasUrl, setGasUrl] = useState<string>(() => api.getSavedGasUrl());
@@ -35,8 +37,8 @@ export default function App() {
   const [adminTab, setAdminTab] = useState<AdminTab>('dashboard');
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
 
-  // Selected Period for Dashboard
-  const [selectedPeriode, setSelectedPeriode] = useState<string>('');
+  // Default periode selalu bulan ini / berjalan (YYYY-MM)
+  const [selectedPeriode, setSelectedPeriode] = useState<string>(currentPeriode);
 
   // Toasts
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -66,17 +68,6 @@ export default function App() {
         setDataset(res.dataset);
         setDataSource(res.source);
 
-        // Set periode default paling mutakhir jika belum dipilih
-        const allPeriodes = new Set<string>();
-        res.dataset.kebutuhanKafalah.forEach((k) => k.periode && allPeriodes.add(k.periode));
-        res.dataset.transaksi.forEach((t) => t.periode && allPeriodes.add(t.periode));
-        const sorted = Array.from(allPeriodes).sort((a, b) => b.localeCompare(a));
-
-        setSelectedPeriode((prev) => {
-          if (prev && (sorted.includes(prev) || prev === '')) return prev;
-          return sorted[0] ?? '';
-        });
-
         if (isManualRefresh) {
           pushToast(
             'success',
@@ -104,12 +95,13 @@ export default function App() {
     void loadData(false);
   }, [loadData]);
 
+  // Selalu sertakan bulan berjalan agar filter bulan ini selalu tersedia di urutan atas
   const availablePeriodes = useMemo(() => {
-    const set = new Set<string>();
+    const set = new Set<string>([currentPeriode]);
     dataset.kebutuhanKafalah.forEach((k) => k.periode && set.add(k.periode));
     dataset.transaksi.forEach((t) => t.periode && set.add(t.periode));
     return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [dataset.kebutuhanKafalah, dataset.transaksi]);
+  }, [currentPeriode, dataset.kebutuhanKafalah, dataset.transaksi]);
 
   // Klik logo di header: jika Mode Publik -> buka modal Kode Akses Admin
   const handleLogoClick = () => {
@@ -375,11 +367,11 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen flex flex-col">
-      {/* Header Tunggal Frosted Glass */}
+    <div className="min-h-screen flex flex-col overflow-x-clip">
+      {/* Header Tunggal Frosted Glass (Anti-Overlap Mobile & Desktop) */}
       <header className="sticky top-0 z-40 glass-header">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
-          {/* Zona 1: Brand & Logo Interaktif (Klik logo di Mode Publik -> Modal Kode Akses Admin) */}
+        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-3 sm:gap-6">
+          {/* Zona 1: Brand & Logo Interaktif */}
           <button
             type="button"
             onClick={handleLogoClick}
@@ -388,19 +380,19 @@ export default function App() {
                 ? 'Klik logo untuk masuk Mode Admin'
                 : 'Kembali ke Dashboard Admin'
             }
-            className="flex items-center gap-3 text-left group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/30 rounded-xl pr-2 py-1 cursor-pointer shrink-0"
+            className="flex items-center gap-2.5 sm:gap-3 text-left group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/30 rounded-xl pr-1 py-1 cursor-pointer min-w-0"
           >
             <AppLogo
               logoUrl={dataset.config.logoUrl}
               alt={dataset.config.namaLembaga}
-              sizeClass="w-10 h-10"
+              sizeClass="w-9 h-9 sm:w-10 sm:h-10"
             />
-            <span className="text-sm sm:text-base font-bold tracking-tight text-slate-900 group-hover:text-emerald-800 transition-colors whitespace-nowrap">
+            <span className="text-xs sm:text-base font-bold tracking-tight text-slate-900 group-hover:text-emerald-800 transition-colors truncate max-w-[155px] sm:max-w-[240px] lg:max-w-none">
               {dataset.config.namaLembaga}
             </span>
           </button>
 
-          {/* Zona 2: Navigasi Desktop (Clean Single-Line Typography) */}
+          {/* Zona 2: Navigasi Desktop */}
           <nav
             aria-label="Navigasi utama"
             className="hidden lg:flex items-center gap-6 text-sm font-semibold"
@@ -442,15 +434,16 @@ export default function App() {
                 })}
           </nav>
 
-          {/* Zona 3: Status Role & Aksi Keluar (Mode Admin) */}
-          <div className="flex items-center gap-3 shrink-0">
+          {/* Zona 3: Status Role & Aksi Keluar */}
+          <div className="flex items-center gap-2 shrink-0">
             {role === 'public' ? (
-              <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">
-                Mode Publik (Lihat Saja)
+              <span className="text-[11px] sm:text-xs font-semibold text-slate-500 whitespace-nowrap">
+                <span className="sm:hidden">Mode Publik</span>
+                <span className="hidden sm:inline">Mode Publik (Lihat Saja)</span>
               </span>
             ) : (
-              <div className="flex items-center gap-2.5">
-                <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 whitespace-nowrap">
+              <div className="flex items-center gap-1.5 sm:gap-2.5">
+                <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 whitespace-nowrap">
                   <Shield className="w-3.5 h-3.5" />
                   Mode Admin
                 </span>
@@ -466,20 +459,21 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleExitAdmin}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <LogOut className="w-3.5 h-3.5" />
-                  Keluar ke Publik
+                  <span className="sm:hidden">Keluar</span>
+                  <span className="hidden sm:inline">Keluar ke Publik</span>
                 </button>
               </div>
             )}
           </div>
         </div>
 
-        {/* Navigasi Mobile / Tablet (Single-Line Scrollable, Hemat Tinggi Layar) */}
+        {/* Navigasi Mobile / Tablet (Single-Line Scrollable, Anti-Wrap) */}
         <nav
           aria-label="Navigasi seluler"
-          className="lg:hidden border-t border-slate-200/60 px-4 py-2 overflow-x-auto flex items-center gap-4 text-xs font-semibold"
+          className="lg:hidden border-t border-slate-200/60 px-3.5 py-1.5 overflow-x-auto flex items-center gap-4 text-xs font-semibold"
         >
           {role === 'public'
             ? publicNavItems.map((item) => {
@@ -520,7 +514,7 @@ export default function App() {
       </header>
 
       {/* Konten Utama */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-8">
         {role === 'public' ? (
           <>
             {publicTab === 'dashboard' && (
@@ -532,6 +526,7 @@ export default function App() {
                 kebutuhanList={dataset.kebutuhanKafalah}
                 transaksiList={dataset.transaksi}
                 masterKategori={dataset.masterKategori}
+                masterSumberDana={dataset.masterSumberDana}
                 loading={loading}
               />
             )}
@@ -565,6 +560,7 @@ export default function App() {
                 kebutuhanList={dataset.kebutuhanKafalah}
                 transaksiList={dataset.transaksi}
                 masterKategori={dataset.masterKategori}
+                masterSumberDana={dataset.masterSumberDana}
                 loading={loading}
               />
             )}
@@ -621,7 +617,7 @@ export default function App() {
 
       {/* Footer Minimalis Bersih */}
       <footer className="border-t border-slate-200/70 bg-white/50 backdrop-blur-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5 flex flex-col sm:flex-row items-center justify-between gap-1.5 text-xs text-slate-500 text-center sm:text-left">
           <p>
             Sistem Manajemen Kafalah Dai &amp; Mutasi Rekening · {dataset.config.namaLembaga}
           </p>

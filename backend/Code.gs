@@ -19,10 +19,10 @@
 // ============================================================================
 // KONFIGURASI UTAMA (MUDAH DIUBAH)
 // ============================================================================
-var DEFAULT_DRIVE_FOLDER_ID = ''; // Boleh diisi ID folder Drive atau URL folder Drive
+var DEFAULT_DRIVE_FOLDER_ID = '1i4615Lg-hSGi8Fn4SdqmG9jJt2tl9yzZ'; // Folder Arsip Mutasi & Logo Drive
 var NAMA_LEMBAGA = 'Lajnah Dai - DUWD';
 var NO_REKENING_BSI = '7777767407';
-var DEFAULT_ADMIN_PASSCODE = 'ADMIN2026';
+var DEFAULT_ADMIN_PASSCODE = '.';
 
 // Nama-nama Tab Spreadsheet
 var SHEET_NAMES = {
@@ -204,6 +204,24 @@ function setupDatabase() {
  */
 function setupSheets() {
   return setupDatabase();
+}
+
+/**
+ * Jalankan fungsi ini dari editor Apps Script apabila tab Pengaturan_Aplikasi
+ * sebelumnya sudah terbuat dengan kode akses/folder lama dan ingin langsung
+ * disamakan dengan konstanta terbaru di atas (kode akses "." dan folder Drive terbaru).
+ */
+function syncDefaultSettings() {
+  var ss = ensureInitializedSpreadsheet_();
+  var pengaturanSheet = ss.getSheetByName(SHEET_NAMES.PENGATURAN);
+  upsertConfigKey_(pengaturanSheet, 'admin_passcode', DEFAULT_ADMIN_PASSCODE);
+  upsertConfigKey_(pengaturanSheet, 'drive_folder_id', extractDriveFolderId_(DEFAULT_DRIVE_FOLDER_ID));
+  upsertConfigKey_(pengaturanSheet, 'nama_lembaga', NAMA_LEMBAGA);
+  upsertConfigKey_(pengaturanSheet, 'no_rekening_bsi', NO_REKENING_BSI);
+  return {
+    success: true,
+    message: 'Pengaturan default (kode akses "." dan folder Drive) berhasil disinkronkan ke Spreadsheet.'
+  };
 }
 
 // ============================================================================
@@ -433,8 +451,8 @@ function handleUpdateAdminCode_(payload) {
   assertAdminAuth_(ss, payload.adminCode);
 
   var newCode = String((payload && payload.newAdminCode) || '').trim();
-  if (newCode.length < 4) {
-    throw new Error('Kode akses admin baru minimal 4 karakter.');
+  if (newCode.length < 1) {
+    throw new Error('Kode akses admin baru tidak boleh kosong.');
   }
 
   var pengaturanSheet = ss.getSheetByName(SHEET_NAMES.PENGATURAN);

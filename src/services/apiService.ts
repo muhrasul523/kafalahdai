@@ -19,7 +19,12 @@ import { buildTxId, extractDriveFolderId } from '../utils/formatters';
 export function getSavedGasUrl(): string {
   try {
     const stored = localStorage.getItem(STORAGE_KEYS.GAS_URL);
-    if (stored !== null) return stored.trim();
+    if (stored !== null && stored.trim() !== '') {
+      return stored.trim();
+    }
+    if (stored === '__LOCAL_ONLY__') {
+      return '';
+    }
   } catch {
     // Abaikan jika storage terbatas
   }
@@ -28,7 +33,8 @@ export function getSavedGasUrl(): string {
 
 export function saveGasUrl(url: string): void {
   try {
-    localStorage.setItem(STORAGE_KEYS.GAS_URL, url.trim());
+    const cleaned = url.trim();
+    localStorage.setItem(STORAGE_KEYS.GAS_URL, cleaned === '' ? '__LOCAL_ONLY__' : cleaned);
   } catch {
     // Abaikan jika storage terbatas
   }
@@ -67,7 +73,7 @@ function writeLocalDataset(dataset: AppDataset): void {
 function getLocalAdminCode(): string {
   try {
     const stored = localStorage.getItem(STORAGE_KEYS.LOCAL_ADMIN_CODE);
-    if (stored && stored.trim().length >= 4) return stored.trim();
+    if (stored && stored.trim().length >= 1) return stored.trim();
   } catch {
     // Abaikan
   }
@@ -151,8 +157,8 @@ export async function updateAdminPasscode(
   adminCode: string,
   newAdminCode: string
 ): Promise<{ message: string }> {
-  if (newAdminCode.trim().length < 4) {
-    throw new Error('Kode akses admin baru minimal 4 karakter.');
+  if (newAdminCode.trim().length < 1) {
+    throw new Error('Kode akses admin baru tidak boleh kosong.');
   }
 
   if (isLiveBackendConfigured()) {

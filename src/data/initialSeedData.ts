@@ -1,4 +1,8 @@
-import { DEFAULT_NAMA_LEMBAGA, DEFAULT_NO_REKENING_BSI } from '../config/appConfig';
+import {
+  DEFAULT_DRIVE_FOLDER_ID,
+  DEFAULT_NAMA_LEMBAGA,
+  DEFAULT_NO_REKENING_BSI,
+} from '../config/appConfig';
 import type { AppDataset } from '../types/kafalah';
 import { buildTxId } from '../utils/formatters';
 
@@ -271,7 +275,7 @@ export function createInitialSeedDataset(): AppDataset {
       noRekeningBsi: DEFAULT_NO_REKENING_BSI,
       logoUrl: '',
       logoDriveId: '',
-      driveFolderId: '',
+      driveFolderId: DEFAULT_DRIVE_FOLDER_ID,
     },
     kebutuhanKafalah: [
       {

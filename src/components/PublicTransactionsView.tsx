@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { RotateCcw, Search } from 'lucide-react';
+import { ArrowUpDown, RotateCcw, Search } from 'lucide-react';
 import type {
   MasterKategori,
   MasterSumberDana,
@@ -11,7 +11,16 @@ import {
   formatPeriodeLabel,
   formatRupiah,
   formatTanggalDisplay,
+  getCurrentPeriode,
 } from '../utils/formatters';
+
+type TxSortKey =
+  | 'date-desc'
+  | 'date-asc'
+  | 'nominal-desc'
+  | 'nominal-asc'
+  | 'sumber-asc'
+  | 'kategori-asc';
 
 interface PublicTransactionsViewProps {
   transaksiList: MutasiTransaksi[];
@@ -28,11 +37,13 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
   masterKategori,
   masterSumberDana,
 }) => {
+  const currentPeriode = getCurrentPeriode();
   const [periodeFilter, setPeriodeFilter] = useState<string>(defaultPeriode);
   const [tipeFilter, setTipeFilter] = useState<'ALL' | 'CR' | 'DB'>('ALL');
   const [kategoriFilter, setKategoriFilter] = useState<string>('');
   const [sumberFilter, setSumberFilter] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [sortBy, setSortBy] = useState<TxSortKey>('date-desc');
 
   const categoryColorMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -42,41 +53,65 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
 
   const filteredList = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return transaksiList
-      .filter((tx) => {
-        if (periodeFilter && tx.periode !== periodeFilter) return false;
-        if (tipeFilter !== 'ALL' && tx.tipe !== tipeFilter) return false;
-        if (kategoriFilter) {
-          if (kategoriFilter === '__UNSET__') {
-            if (tx.kategori.trim() !== '') return false;
-          } else if (tx.kategori !== kategoriFilter) {
-            return false;
-          }
+    const filtered = transaksiList.filter((tx) => {
+      if (periodeFilter && tx.periode !== periodeFilter) return false;
+      if (tipeFilter !== 'ALL' && tx.tipe !== tipeFilter) return false;
+      if (kategoriFilter) {
+        if (kategoriFilter === '__UNSET__') {
+          if (tx.kategori.trim() !== '') return false;
+        } else if (tx.kategori !== kategoriFilter) {
+          return false;
         }
-        if (sumberFilter) {
-          if (sumberFilter === '__UNSET__') {
-            if (tx.sumberDana.trim() !== '') return false;
-          } else if (tx.sumberDana !== sumberFilter) {
-            return false;
-          }
+      }
+      if (sumberFilter) {
+        if (sumberFilter === '__UNSET__') {
+          if (tx.sumberDana.trim() !== '') return false;
+        } else if (tx.sumberDana !== sumberFilter) {
+          return false;
         }
-        if (q) {
-          const hay = [
-            tx.deskripsi,
-            tx.ftNumber,
-            tx.kategori,
-            tx.sumberDana,
-            tx.tanggal,
-            String(tx.nominal),
-          ]
-            .join(' ')
-            .toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => `${b.tanggal} ${b.jam}`.localeCompare(`${a.tanggal} ${a.jam}`));
-  }, [transaksiList, periodeFilter, tipeFilter, kategoriFilter, sumberFilter, searchQuery]);
+      }
+      if (q) {
+        const hay = [
+          tx.deskripsi,
+          tx.ftNumber,
+          tx.kategori,
+          tx.sumberDana,
+          tx.tanggal,
+          String(tx.nominal),
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    return filtered.sort((a, b) => {
+      switch (sortBy) {
+        case 'date-asc':
+          return `${a.tanggal} ${a.jam}`.localeCompare(`${b.tanggal} ${b.jam}`);
+        case 'nominal-desc':
+          return b.nominal - a.nominal;
+        case 'nominal-asc':
+          return a.nominal - b.nominal;
+        case 'sumber-asc':
+          return (a.sumberDana || 'ZZZ').localeCompare(b.sumberDana || 'ZZZ', 'id');
+        case 'kategori-asc':
+          return (a.kategori || 'ZZZ').localeCompare(b.kategori || 'ZZZ', 'id');
+        case 'date-desc':
+        default:
+          return `${b.tanggal} ${b.jam}`.localeCompare(`${a.tanggal} ${a.jam}`);
+      }
+    });
+  }, [
+    transaksiList,
+    periodeFilter,
+    tipeFilter,
+    kategoriFilter,
+    sumberFilter,
+    searchQuery,
+    sortBy,
+  ]);
 
   const totals = useMemo(() => {
     let cr = 0;
@@ -89,24 +124,25 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
   }, [filteredList]);
 
   const resetFilters = () => {
-    setPeriodeFilter('');
+    setPeriodeFilter(currentPeriode);
     setTipeFilter('ALL');
     setKategoriFilter('');
     setSumberFilter('');
     setSearchQuery('');
+    setSortBy('date-desc');
   };
 
   return (
     <div className="space-y-5">
       {/* Header & Filter Bar */}
-      <section className="glass-panel rounded-3xl p-5 sm:p-6">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-5 border-b border-slate-200/70">
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">
+      <section className="glass-panel rounded-3xl p-4 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 sm:pb-5 border-b border-slate-200/70">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold text-slate-900">
               Daftar Mutasi Transaksi Rekening
             </h1>
             <p className="text-xs text-slate-500 mt-1">
-              Tampilan transparansi publik (hanya lihat) · Menampilkan{' '}
+              Tampilan publik (hanya lihat) · Menampilkan{' '}
               <span className="font-semibold text-slate-700 tabular-nums">
                 {formatNumberId(filteredList.length)}
               </span>{' '}
@@ -117,7 +153,7 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
               transaksi
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
             <span className="text-emerald-800 font-semibold">
               Masuk: <span className="font-mono-tabular">{formatRupiah(totals.cr)}</span>
             </span>
@@ -130,16 +166,16 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
           </div>
         </div>
 
-        {/* Kontrol Filter */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mt-5">
-          <div className="relative lg:col-span-2">
+        {/* Kontrol Filter & Sort */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 sm:gap-3 mt-4 sm:mt-5">
+          <div className="relative sm:col-span-2">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari deskripsi, FT Number, kategori..."
-              className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+              className="w-full min-w-0 pl-10 pr-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
             />
           </div>
 
@@ -147,12 +183,13 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
             value={periodeFilter}
             onChange={(e) => setPeriodeFilter(e.target.value)}
             aria-label="Filter bulan"
-            className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+            className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
           >
             <option value="">Semua Bulan</option>
             {availablePeriodes.map((p) => (
               <option key={p} value={p}>
                 {formatPeriodeLabel(p)}
+                {p === currentPeriode ? ' (Bulan Ini)' : ''}
               </option>
             ))}
           </select>
@@ -161,7 +198,7 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
             value={kategoriFilter}
             onChange={(e) => setKategoriFilter(e.target.value)}
             aria-label="Filter kategori"
-            className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+            className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
           >
             <option value="">Semua Kategori</option>
             <option value="__UNSET__">Belum Dikategorikan</option>
@@ -176,7 +213,7 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
             value={sumberFilter}
             onChange={(e) => setSumberFilter(e.target.value)}
             aria-label="Filter sumber dana"
-            className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+            className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
           >
             <option value="">Semua Sumber Dana</option>
             <option value="__UNSET__">Belum Ditandai Sumber</option>
@@ -186,23 +223,40 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
               </option>
             ))}
           </select>
+
+          <div className="relative">
+            <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as TxSortKey)}
+              aria-label="Urutkan transaksi"
+              className="w-full min-w-0 pl-8 pr-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+            >
+              <option value="date-desc">Terbaru</option>
+              <option value="date-asc">Terlama</option>
+              <option value="nominal-desc">Nominal Terbesar</option>
+              <option value="nominal-asc">Nominal Terkecil</option>
+              <option value="sumber-asc">Sumber Dana (A-Z)</option>
+              <option value="kategori-asc">Kategori (A-Z)</option>
+            </select>
+          </div>
         </div>
 
-        {/* Segmented Control Tipe CR/DB + Reset */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mt-4">
-          <div className="inline-flex items-center p-1 rounded-xl bg-slate-100/90 border border-slate-200/70">
+        {/* Segmented Control Tipe CR/DB + Quick Period + Reset */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 mt-4">
+          <div className="inline-flex items-center p-1 rounded-xl bg-slate-100/90 border border-slate-200/70 max-w-full overflow-x-auto">
             {(
               [
-                { key: 'ALL', label: 'Semua Tipe' },
-                { key: 'CR', label: 'Dana Masuk (CR)' },
-                { key: 'DB', label: 'Dana Keluar (DB)' },
+                { key: 'ALL', label: 'Semua' },
+                { key: 'CR', label: 'Masuk (CR)' },
+                { key: 'DB', label: 'Keluar (DB)' },
               ] as const
             ).map((opt) => (
               <button
                 key={opt.key}
                 type="button"
                 onClick={() => setTipeFilter(opt.key)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   tipeFilter === opt.key
                     ? 'bg-white text-slate-900 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
@@ -213,26 +267,37 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-emerald-700 transition-colors cursor-pointer whitespace-nowrap px-2 py-1"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Reset Filter
-          </button>
+          <div className="flex items-center gap-2">
+            {periodeFilter !== '' && (
+              <button
+                type="button"
+                onClick={() => setPeriodeFilter('')}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold text-slate-700 hover:bg-slate-200/80 cursor-pointer whitespace-nowrap"
+              >
+                Semua Bulan
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-emerald-700 transition-colors cursor-pointer whitespace-nowrap px-2 py-1"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset
+            </button>
+          </div>
         </div>
       </section>
 
       {/* Tabel Read-Only Desktop & Kartu Mobile */}
       <section className="glass-panel rounded-3xl overflow-hidden">
         {filteredList.length === 0 ? (
-          <div className="p-12 text-center">
+          <div className="p-10 text-center">
             <p className="text-sm font-semibold text-slate-700">
               Tidak ada transaksi yang sesuai filter
             </p>
             <p className="text-xs text-slate-500 mt-1">
-              Ubah pilihan bulan, kategori, atau kata kunci pencarian untuk melihat mutasi lain.
+              Coba pilih "Semua Bulan" atau ubah kategori/kata kunci pencarian.
             </p>
           </div>
         ) : (
@@ -268,7 +333,7 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
                           </div>
                         </td>
                         <td className="py-3.5 px-4 align-top max-w-md">
-                          <p className="text-slate-800 font-medium leading-snug">
+                          <p className="text-slate-800 font-medium leading-snug break-words">
                             {tx.deskripsi}
                           </p>
                           <p className="text-xs text-slate-400 font-mono-tabular mt-1">
@@ -321,14 +386,14 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
               </table>
             </div>
 
-            {/* Mobile Card List */}
+            {/* Mobile Card List (Anti-Overlap) */}
             <div className="md:hidden divide-y divide-slate-200/70">
               {filteredList.map((tx) => {
                 const colorKey = categoryColorMap.get(tx.kategori) || 'slate';
                 const badgeStyle = getBadgeColorStyle(colorKey);
                 return (
                   <div key={tx.txId} className="p-4 space-y-2">
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <div className="text-xs text-slate-500 tabular-nums">
                         <span className="font-semibold text-slate-700">
                           {formatTanggalDisplay(tx.tanggal)}
@@ -346,23 +411,23 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
                       </span>
                     </div>
 
-                    <p className="text-sm font-medium text-slate-800 leading-snug">
+                    <p className="text-sm font-medium text-slate-800 leading-snug break-words">
                       {tx.deskripsi}
                     </p>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-1">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-slate-500 pt-1">
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
                         <span className={`font-semibold ${badgeStyle.textClass}`}>
                           {tx.kategori || 'Belum ditandai'}
                         </span>
                         {tx.tipe === 'CR' && tx.sumberDana && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span>{tx.sumberDana}</span>
+                            <span className="break-words">{tx.sumberDana}</span>
                           </>
                         )}
                       </div>
-                      <span className="font-mono-tabular text-slate-500">
+                      <span className="font-mono-tabular text-slate-500 whitespace-nowrap">
                         Saldo {formatRupiah(tx.saldo)}
                       </span>
                     </div>

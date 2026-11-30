@@ -127,9 +127,9 @@ export const KafalahNeedsView: React.FC<KafalahNeedsViewProps> = ({
 
   return (
     <div className="space-y-5">
-      <section className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">
+      <section className="glass-panel rounded-3xl p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-lg sm:text-xl font-bold text-slate-900">
             {isAdmin ? 'Kelola Kebutuhan Kafalah Bulanan' : 'Rekap Kebutuhan Kafalah Bulanan'}
           </h1>
           <p className="text-xs text-slate-500 mt-1">
@@ -143,7 +143,7 @@ export const KafalahNeedsView: React.FC<KafalahNeedsViewProps> = ({
           <button
             type="button"
             onClick={openCreateForm}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 text-white text-sm font-semibold hover:bg-emerald-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 text-white text-sm font-semibold hover:bg-emerald-800 transition-colors cursor-pointer whitespace-nowrap shrink-0 w-full sm:w-auto"
           >
             <Plus className="w-4 h-4" />
             Tambah Periode
@@ -153,7 +153,7 @@ export const KafalahNeedsView: React.FC<KafalahNeedsViewProps> = ({
 
       {/* Form Tambah/Edit (Khusus Admin) */}
       {isAdmin && formOpen && (
-        <section className="glass-panel rounded-3xl p-6">
+        <section className="glass-panel rounded-3xl p-5 sm:p-6">
           <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200/70 mb-5">
             <h2 className="text-base font-bold text-slate-900">
               {editingId ? 'Edit Kebutuhan Kafalah' : 'Tambah Kebutuhan Kafalah Periode Baru'}
@@ -216,7 +216,7 @@ export const KafalahNeedsView: React.FC<KafalahNeedsViewProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
               <div>
-                <div className="flex items-center justify-between mb-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                   <label className="text-xs font-semibold text-slate-700">
                     Total Kebutuhan Kafalah
                   </label>
@@ -267,7 +267,7 @@ export const KafalahNeedsView: React.FC<KafalahNeedsViewProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-2">
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
               <button
                 type="button"
                 onClick={() => setFormOpen(false)}
@@ -298,10 +298,10 @@ export const KafalahNeedsView: React.FC<KafalahNeedsViewProps> = ({
         </section>
       )}
 
-      {/* Tabel Riwayat Kebutuhan Kafalah */}
+      {/* Riwayat Kebutuhan Kafalah (Desktop Table + Mobile Cards) */}
       <section className="glass-panel rounded-3xl overflow-hidden">
         {sortedList.length === 0 ? (
-          <div className="p-12 text-center">
+          <div className="p-10 text-center">
             <p className="text-sm font-semibold text-slate-700">
               Belum ada data kebutuhan kafalah bulanan
             </p>
@@ -312,97 +312,180 @@ export const KafalahNeedsView: React.FC<KafalahNeedsViewProps> = ({
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200/80 bg-slate-50/70 text-[11px] font-semibold text-slate-500">
-                  <th className="py-3.5 px-5">Periode</th>
-                  <th className="py-3.5 px-4 text-right">Jumlah Dai</th>
-                  <th className="py-3.5 px-4 text-right">Nominal / Dai</th>
-                  <th className="py-3.5 px-4 text-right">Total Kebutuhan</th>
-                  <th className="py-3.5 px-4 text-right">Realisasi Kafalah</th>
-                  <th className="py-3.5 px-4 text-right">Pemenuhan</th>
-                  <th className="py-3.5 px-4">Catatan</th>
-                  {isAdmin && <th className="py-3.5 px-5 text-right">Aksi</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200/60 text-sm">
-                {sortedList.map((item) => {
-                  const realisasi = realisasiByPeriode.get(item.periode) ?? 0;
-                  const pct =
-                    item.totalKebutuhan > 0
-                      ? (realisasi / item.totalKebutuhan) * 100
-                      : 0;
-                  return (
-                    <tr
-                      key={item.idKebutuhan}
-                      className="hover:bg-emerald-50/30 transition-colors"
-                    >
-                      <td className="py-3.5 px-5 whitespace-nowrap">
-                        <div className="font-bold text-slate-900">
-                          {formatPeriodeLabel(item.periode)}
-                        </div>
-                        <div className="text-xs text-slate-400 font-mono-tabular">
-                          {item.periode} · Diperbarui {formatTimestampDisplay(item.updatedAt)}
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-mono-tabular font-semibold text-slate-800 whitespace-nowrap">
-                        {formatNumberId(item.jumlahDai)} orang
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-mono-tabular text-slate-600 whitespace-nowrap">
-                        {formatRupiah(item.nominalPerDai)}
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-mono-tabular font-bold text-slate-900 whitespace-nowrap">
-                        {formatRupiah(item.totalKebutuhan)}
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-mono-tabular font-semibold text-emerald-800 whitespace-nowrap">
-                        {formatRupiah(realisasi)}
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-mono-tabular font-bold whitespace-nowrap">
-                        <span
-                          className={
-                            pct >= 100
-                              ? 'text-emerald-700'
-                              : pct >= 70
-                                ? 'text-teal-700'
-                                : 'text-amber-700'
-                          }
-                        >
-                          {pct.toFixed(1)}%
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4 text-xs text-slate-600 max-w-xs">
-                        {item.catatan || '—'}
-                      </td>
-                      {isAdmin && (
-                        <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openEditForm(item)}
-                              aria-label={`Edit periode ${item.periode}`}
-                              className="p-2 rounded-lg text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer"
-                            >
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteItem(item)}
-                              disabled={deletingId === item.idKebutuhan}
-                              aria-label={`Hapus periode ${item.periode}`}
-                              className="p-2 rounded-lg text-slate-500 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+          <>
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200/80 bg-slate-50/70 text-[11px] font-semibold text-slate-500">
+                    <th className="py-3.5 px-5">Periode</th>
+                    <th className="py-3.5 px-4 text-right">Jumlah Dai</th>
+                    <th className="py-3.5 px-4 text-right">Nominal / Dai</th>
+                    <th className="py-3.5 px-4 text-right">Total Kebutuhan</th>
+                    <th className="py-3.5 px-4 text-right">Realisasi Kafalah</th>
+                    <th className="py-3.5 px-4 text-right">Pemenuhan</th>
+                    <th className="py-3.5 px-4">Catatan</th>
+                    {isAdmin && <th className="py-3.5 px-5 text-right">Aksi</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/60 text-sm">
+                  {sortedList.map((item) => {
+                    const realisasi = realisasiByPeriode.get(item.periode) ?? 0;
+                    const pct =
+                      item.totalKebutuhan > 0
+                        ? (realisasi / item.totalKebutuhan) * 100
+                        : 0;
+                    return (
+                      <tr
+                        key={item.idKebutuhan}
+                        className="hover:bg-emerald-50/30 transition-colors"
+                      >
+                        <td className="py-3.5 px-5 whitespace-nowrap">
+                          <div className="font-bold text-slate-900">
+                            {formatPeriodeLabel(item.periode)}
+                          </div>
+                          <div className="text-xs text-slate-400 font-mono-tabular">
+                            {item.periode} · Diperbarui {formatTimestampDisplay(item.updatedAt)}
                           </div>
                         </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        <td className="py-3.5 px-4 text-right font-mono-tabular font-semibold text-slate-800 whitespace-nowrap">
+                          {formatNumberId(item.jumlahDai)} orang
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-mono-tabular text-slate-600 whitespace-nowrap">
+                          {formatRupiah(item.nominalPerDai)}
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-mono-tabular font-bold text-slate-900 whitespace-nowrap">
+                          {formatRupiah(item.totalKebutuhan)}
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-mono-tabular font-semibold text-emerald-800 whitespace-nowrap">
+                          {formatRupiah(realisasi)}
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-mono-tabular font-bold whitespace-nowrap">
+                          <span
+                            className={
+                              pct >= 100
+                                ? 'text-emerald-700'
+                                : pct >= 70
+                                  ? 'text-teal-700'
+                                  : 'text-amber-700'
+                            }
+                          >
+                            {pct.toFixed(1)}%
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 text-xs text-slate-600 max-w-xs">
+                          {item.catatan || '—'}
+                        </td>
+                        {isAdmin && (
+                          <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openEditForm(item)}
+                                aria-label={`Edit periode ${item.periode}`}
+                                className="p-2 rounded-lg text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteItem(item)}
+                                disabled={deletingId === item.idKebutuhan}
+                                aria-label={`Hapus periode ${item.periode}`}
+                                className="p-2 rounded-lg text-slate-500 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Card List */}
+            <div className="md:hidden divide-y divide-slate-200/70">
+              {sortedList.map((item) => {
+                const realisasi = realisasiByPeriode.get(item.periode) ?? 0;
+                const pct =
+                  item.totalKebutuhan > 0
+                    ? (realisasi / item.totalKebutuhan) * 100
+                    : 0;
+                return (
+                  <div key={item.idKebutuhan} className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-bold text-slate-900">
+                          {formatPeriodeLabel(item.periode)}
+                        </h3>
+                        <p className="text-[11px] text-slate-500 font-mono-tabular mt-0.5">
+                          {formatNumberId(item.jumlahDai)} Dai ·{' '}
+                          {formatRupiah(item.nominalPerDai)} / dai
+                        </p>
+                      </div>
+                      <span
+                        className={`text-sm font-extrabold font-mono-tabular whitespace-nowrap ${
+                          pct >= 100
+                            ? 'text-emerald-700'
+                            : pct >= 70
+                              ? 'text-teal-700'
+                              : 'text-amber-700'
+                        }`}
+                      >
+                        {pct.toFixed(1)}%
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3 text-xs pt-1">
+                      <div>
+                        <p className="text-slate-500">Target Kebutuhan</p>
+                        <p className="font-bold font-mono-tabular text-slate-900 mt-0.5">
+                          {formatRupiah(item.totalKebutuhan)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-slate-500">Realisasi Kafalah</p>
+                        <p className="font-bold font-mono-tabular text-emerald-800 mt-0.5">
+                          {formatRupiah(realisasi)}
+                        </p>
+                      </div>
+                    </div>
+
+                    {item.catatan && (
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        {item.catatan}
+                      </p>
+                    )}
+
+                    {isAdmin && (
+                      <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200/60">
+                        <button
+                          type="button"
+                          onClick={() => openEditForm(item)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:text-emerald-700 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteItem(item)}
+                          disabled={deletingId === item.idKebutuhan}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50/70 text-xs font-semibold text-rose-700 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Hapus
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </>
         )}
       </section>
 

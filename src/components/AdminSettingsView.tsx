@@ -1,11 +1,14 @@
 import React, { useRef, useState } from 'react';
 import {
   Check,
+  Code2,
+  Copy,
   Database,
+  Download,
   ImagePlus,
   KeyRound,
-  Layers,
   Landmark,
+  Layers,
   Loader2,
   Pencil,
   Plus,
@@ -15,6 +18,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import codeGsSource from '../../backend/Code.gs?raw';
 import type {
   AppConfigData,
   BadgeColorKey,
@@ -62,7 +66,12 @@ interface AdminSettingsViewProps {
   }) => Promise<void>;
 }
 
-type SettingsSection = 'umum' | 'logo-akses' | 'kategori' | 'sumber-dana';
+type SettingsSection =
+  | 'umum'
+  | 'logo-akses'
+  | 'kategori'
+  | 'sumber-dana'
+  | 'kode-gs';
 
 export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   config,
@@ -119,6 +128,40 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   const [sbrKet, setSbrKet] = useState('');
   const [sbrAktif, setSbrAktif] = useState(true);
   const [savingSbr, setSavingSbr] = useState(false);
+
+  // 5. Copy Code.gs state
+  const [copiedCodeGs, setCopiedCodeGs] = useState(false);
+
+  const handleCopyCodeGs = async () => {
+    try {
+      await navigator.clipboard.writeText(codeGsSource);
+      setCopiedCodeGs(true);
+      window.setTimeout(() => setCopiedCodeGs(false), 2600);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = codeGsSource;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+      setCopiedCodeGs(true);
+      window.setTimeout(() => setCopiedCodeGs(false), 2600);
+    }
+  };
+
+  const handleDownloadCodeGs = () => {
+    const blob = new Blob([codeGsSource], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Code.gs';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
 
   const handleConnectGas = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -192,8 +235,8 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
     e.preventDefault();
     setPasscodeError('');
 
-    if (newPasscode.trim().length < 4) {
-      setPasscodeError('Kode akses baru minimal 4 karakter.');
+    if (newPasscode.trim().length < 1) {
+      setPasscodeError('Kode akses baru tidak boleh kosong.');
       return;
     }
     if (newPasscode.trim() !== confirmPasscode.trim()) {
@@ -268,19 +311,23 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
     }
   };
 
+  const codeGsLineCount = codeGsSource.split('\n').length;
+
   return (
     <div className="space-y-6">
       {/* Header Pengaturan + Sub-Navigasi */}
-      <section className="glass-panel rounded-3xl p-5 sm:p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">Pengaturan Sistem Admin</h1>
+      <section className="glass-panel rounded-3xl p-4 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold text-slate-900">
+              Pengaturan Sistem Admin
+            </h1>
             <p className="text-xs text-slate-500 mt-1">
-              Kelola koneksi Google Apps Script, folder arsip Drive, logo aplikasi, kode
-              akses admin, serta master kategori &amp; sumber dana.
+              Kelola koneksi Apps Script, folder Drive, logo, kode akses, master data,
+              dan salin langsung kode backend <span className="font-mono-tabular">Code.gs</span>.
             </p>
           </div>
-          <div className="text-xs font-semibold text-slate-600 whitespace-nowrap">
+          <div className="text-xs font-semibold text-slate-600 shrink-0">
             Sumber Data:{' '}
             <span
               className={
@@ -288,45 +335,48 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
               }
             >
               {dataSource === 'live-gas'
-                ? 'Google Sheets Live (Apps Script)'
-                : 'Penyimpanan Lokal (Preview)'}
+                ? 'Google Sheets Live'
+                : 'Penyimpanan Lokal'}
             </span>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 mt-5 p-1 rounded-2xl bg-slate-100/90 border border-slate-200/70 w-fit max-w-full overflow-x-auto">
-          {(
-            [
-              { key: 'umum', label: 'Backend & Drive', icon: Database },
-              { key: 'logo-akses', label: 'Logo & Kode Akses', icon: KeyRound },
-              { key: 'kategori', label: 'Master Kategori', icon: Layers },
-              { key: 'sumber-dana', label: 'Master Sumber Dana', icon: Landmark },
-            ] as const
-          ).map((tab) => {
-            const Icon = tab.icon;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setSection(tab.key)}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  section === tab.key
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {tab.label}
-              </button>
-            );
-          })}
+        <div className="mt-4 overflow-x-auto pb-1">
+          <div className="inline-flex items-center gap-1 p-1 rounded-2xl bg-slate-100/90 border border-slate-200/70">
+            {(
+              [
+                { key: 'umum', label: 'Backend & Drive', icon: Database },
+                { key: 'logo-akses', label: 'Logo & Akses', icon: KeyRound },
+                { key: 'kategori', label: 'Kategori', icon: Layers },
+                { key: 'sumber-dana', label: 'Sumber Dana', icon: Landmark },
+                { key: 'kode-gs', label: 'Kode Code.gs', icon: Code2 },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setSection(tab.key)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    section === tab.key
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </section>
 
       {/* BAGIAN 1: KONEKSI APPS SCRIPT, DRIVE & IDENTITAS LEMBAGA */}
       {section === 'umum' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-          <section className="glass-panel rounded-3xl p-6 space-y-5">
+          <section className="glass-panel rounded-3xl p-5 sm:p-6 space-y-5">
             <div className="pb-4 border-b border-slate-200/70">
               <h2 className="text-base font-bold text-slate-900">
                 URL Web App Google Apps Script
@@ -351,8 +401,8 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                   className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-xs font-mono-tabular text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                 />
                 <p className="text-[11px] text-slate-500 mt-1.5 leading-relaxed">
-                  Kosongkan kolom ini lalu klik sinkronkan jika ingin kembali menggunakan
-                  mode preview lokal browser.
+                  Sudah terpasang otomatis dengan URL Web App Anda. Ubah hanya bila Anda
+                  membuat deployment URL baru.
                 </p>
               </div>
 
@@ -360,7 +410,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                 <button
                   type="submit"
                   disabled={syncingGas}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   {syncingGas ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -373,7 +423,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
             </form>
           </section>
 
-          <section className="glass-panel rounded-3xl p-6 space-y-5">
+          <section className="glass-panel rounded-3xl p-5 sm:p-6 space-y-5">
             <div className="pb-4 border-b border-slate-200/70">
               <h2 className="text-base font-bold text-slate-900">
                 Identitas Lembaga &amp; Folder Arsip Google Drive
@@ -418,11 +468,11 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                   type="text"
                   value={driveFolderInput}
                   onChange={(e) => setDriveFolderInput(e.target.value)}
-                  placeholder="https://drive.google.com/drive/folders/1AbCdEf... atau ID folder"
+                  placeholder="https://drive.google.com/drive/folders/... atau ID folder"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-xs font-mono-tabular text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                 />
                 {driveFolderInput.trim() && (
-                  <p className="text-[11px] text-emerald-700 font-mono-tabular mt-1.5">
+                  <p className="text-[11px] text-emerald-700 font-mono-tabular mt-1.5 break-all">
                     ID Folder terdeteksi: {extractDriveFolderId(driveFolderInput)}
                   </p>
                 )}
@@ -432,7 +482,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                 <button
                   type="submit"
                   disabled={savingConfig}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   {savingConfig ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -450,8 +500,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
       {/* BAGIAN 2: UPLOAD LOGO APLIKASI & UBAH KODE AKSES ADMIN */}
       {section === 'logo-akses' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-          {/* Upload / Ganti Logo Aplikasi */}
-          <section className="glass-panel rounded-3xl p-6 space-y-5">
+          <section className="glass-panel rounded-3xl p-5 sm:p-6 space-y-5">
             <div className="pb-4 border-b border-slate-200/70">
               <h2 className="text-base font-bold text-slate-900">
                 Upload &amp; Ganti Logo Aplikasi
@@ -495,13 +544,12 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer whitespace-nowrap"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
-                      Pakai Ikon Bawaan
+                      Ikon Bawaan
                     </button>
                   )}
                 </div>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Disarankan rasio persegi (1:1) latar transparan. Gambar otomatis
-                  dikompresi agar ringan dan cepat dimuat.
+                  Disarankan rasio persegi (1:1). Gambar otomatis dikompresi agar ringan.
                 </p>
               </div>
             </div>
@@ -512,7 +560,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
 
             {pendingLogoPayload && (
               <div className="pt-3 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-3">
-                <span className="text-xs text-slate-600 truncate max-w-[240px]">
+                <span className="text-xs text-slate-600 truncate max-w-full">
                   Siap diterapkan: <strong>{pendingLogoPayload.fileName}</strong>
                 </span>
                 <div className="flex items-center gap-2">
@@ -538,22 +586,22 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                     ) : (
                       <Check className="w-4 h-4" />
                     )}
-                    Simpan &amp; Terapkan Logo
+                    Simpan Logo
                   </button>
                 </div>
               </div>
             )}
           </section>
 
-          {/* Ubah Kode Akses Admin */}
-          <section className="glass-panel rounded-3xl p-6 space-y-5">
+          <section className="glass-panel rounded-3xl p-5 sm:p-6 space-y-5">
             <div className="pb-4 border-b border-slate-200/70">
               <h2 className="text-base font-bold text-slate-900">
                 Ubah Kode Akses Admin
               </h2>
               <p className="text-xs text-slate-500 mt-1">
-                Kode akses digunakan saat mengklik logo di header untuk beralih dari Mode
-                Publik ke Mode Admin.
+                Kode akses bawaan saat ini adalah titik (
+                <span className="font-mono-tabular font-bold text-slate-800">.</span>).
+                Anda dapat menggantinya kapan saja (minimal 1 karakter).
               </p>
             </div>
 
@@ -582,8 +630,8 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                     value={newPasscode}
                     onChange={(e) => setNewPasscode(e.target.value)}
                     required
-                    minLength={4}
-                    placeholder="Minimal 4 karakter"
+                    minLength={1}
+                    placeholder="Masukkan kode baru"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                   />
                 </div>
@@ -596,7 +644,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                     value={confirmPasscode}
                     onChange={(e) => setConfirmPasscode(e.target.value)}
                     required
-                    minLength={4}
+                    minLength={1}
                     placeholder="Ketik ulang kode baru"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                   />
@@ -611,7 +659,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                 <button
                   type="submit"
                   disabled={savingPasscode}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   {savingPasscode ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -629,7 +677,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
       {/* BAGIAN 3: MASTER KATEGORI CRUD */}
       {section === 'kategori' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-          <section className="glass-panel rounded-3xl p-6 space-y-4">
+          <section className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200/70">
               <h2 className="text-base font-bold text-slate-900">
                 {editKatId ? 'Edit Kategori' : 'Tambah Kategori Baru'}
@@ -730,10 +778,10 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200/80 bg-slate-50/70 text-[11px] font-semibold text-slate-500">
-                    <th className="py-3 px-5">Nama Kategori</th>
-                    <th className="py-3 px-4">Peruntukan</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-5 text-right">Aksi</th>
+                    <th className="py-3 px-4 sm:px-5">Nama Kategori</th>
+                    <th className="py-3 px-3 sm:px-4">Peruntukan</th>
+                    <th className="py-3 px-3 sm:px-4">Status</th>
+                    <th className="py-3 px-4 sm:px-5 text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/60 text-xs">
@@ -741,7 +789,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                     const style = getBadgeColorStyle(kat.warnaBadge);
                     return (
                       <tr key={kat.idKategori} className="hover:bg-slate-50/60">
-                        <td className="py-3.5 px-5">
+                        <td className="py-3.5 px-4 sm:px-5">
                           <span className={`font-bold text-sm ${style.textClass}`}>
                             {kat.namaKategori}
                           </span>
@@ -749,10 +797,10 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                             {kat.idKategori}
                           </div>
                         </td>
-                        <td className="py-3.5 px-4 font-semibold text-slate-700">
+                        <td className="py-3.5 px-3 sm:px-4 font-semibold text-slate-700 whitespace-nowrap">
                           {kat.berlakuUntuk}
                         </td>
-                        <td className="py-3.5 px-4">
+                        <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() =>
@@ -772,7 +820,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                             {kat.aktif ? 'Aktif' : 'Nonaktif'}
                           </button>
                         </td>
-                        <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                        <td className="py-3.5 px-4 sm:px-5 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
@@ -816,7 +864,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
       {/* BAGIAN 4: MASTER SUMBER DANA CRUD */}
       {section === 'sumber-dana' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-          <section className="glass-panel rounded-3xl p-6 space-y-4">
+          <section className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200/70">
               <h2 className="text-base font-bold text-slate-900">
                 {editSbrId ? 'Edit Sumber Dana' : 'Tambah Sumber Dana'}
@@ -898,16 +946,16 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200/80 bg-slate-50/70 text-[11px] font-semibold text-slate-500">
-                    <th className="py-3 px-5">Nama Sumber Dana</th>
-                    <th className="py-3 px-4">Keterangan</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-5 text-right">Aksi</th>
+                    <th className="py-3 px-4 sm:px-5">Nama Sumber Dana</th>
+                    <th className="py-3 px-3 sm:px-4">Keterangan</th>
+                    <th className="py-3 px-3 sm:px-4">Status</th>
+                    <th className="py-3 px-4 sm:px-5 text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/60 text-xs">
                   {masterSumberDana.map((sbr) => (
                     <tr key={sbr.idSumber} className="hover:bg-slate-50/60">
-                      <td className="py-3.5 px-5">
+                      <td className="py-3.5 px-4 sm:px-5">
                         <div className="font-bold text-sm text-slate-900">
                           {sbr.namaSumber}
                         </div>
@@ -915,10 +963,10 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                           {sbr.idSumber}
                         </div>
                       </td>
-                      <td className="py-3.5 px-4 text-slate-600 max-w-xs">
+                      <td className="py-3.5 px-3 sm:px-4 text-slate-600 max-w-xs">
                         {sbr.keterangan || '—'}
                       </td>
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() =>
@@ -937,7 +985,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                           {sbr.aktif ? 'Aktif' : 'Nonaktif'}
                         </button>
                       </td>
-                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                      <td className="py-3.5 px-4 sm:px-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
@@ -974,6 +1022,70 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
             </div>
           </section>
         </div>
+      )}
+
+      {/* BAGIAN 5: SALIN KODE BACKEND Code.gs LANGSUNG DARI APLIKASI */}
+      {section === 'kode-gs' && (
+        <section className="glass-panel rounded-3xl overflow-hidden">
+          <div className="p-5 sm:p-6 border-b border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-slate-900">
+                Kode Backend Google Apps Script (Code.gs)
+              </h2>
+              <p className="text-xs text-slate-500 mt-1">
+                Lengkap {codeGsLineCount} baris — sudah terisi Folder Drive{' '}
+                <span className="font-mono-tabular text-slate-700">
+                  1i4615Lg-hSGi8Fn4SdqmG9jJt2tl9yzZ
+                </span>{' '}
+                dan Kode Akses{' '}
+                <span className="font-mono-tabular font-bold text-slate-800">.</span>.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleDownloadCodeGs}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-4 h-4" />
+                Unduh Code.gs
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyCodeGs()}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {copiedCodeGs ? (
+                  <>
+                    <Check className="w-4 h-4" />
+                    Tersalin ke Clipboard
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4" />
+                    Salin Seluruh Code.gs
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="px-5 sm:px-6 py-3.5 bg-emerald-50/60 border-b border-slate-200/70 text-xs text-slate-700 leading-relaxed">
+            <strong>Langkah singkat setelah menyalin:</strong> Tempel di editor Apps
+            Script → Simpan (<span className="font-mono-tabular">Ctrl+S</span>) →
+            Jalankan fungsi <span className="font-mono-tabular font-semibold">setupDatabase</span>{' '}
+            dan <span className="font-mono-tabular font-semibold">syncDefaultSettings</span> →
+            klik <strong>Terapkan → Kelola deployment → Edit (ikon pensil) → Versi baru → Terapkan</strong>{' '}
+            agar URL Web App tetap sama.
+          </div>
+
+          <div className="bg-slate-950 text-slate-100 p-4 sm:p-5 overflow-auto max-h-[540px]">
+            <pre className="text-[11px] sm:text-xs font-mono-tabular leading-relaxed whitespace-pre select-all">
+              <code>{codeGsSource}</code>
+            </pre>
+          </div>
+        </section>
       )}
     </div>
   );

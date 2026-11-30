@@ -6,11 +6,16 @@ import type { BadgeColorKey } from '../types/kafalah';
  * Anda dapat menempelkan URL Web App di sini (opsional) ATAU langsung melalui
  * menu Pengaturan Admin di aplikasi (tersimpan otomatis di browser).
  */
-export const DEFAULT_GAS_WEBAPP_URL = '';
+export const DEFAULT_GAS_WEBAPP_URL =
+  'https://script.google.com/macros/s/AKfycbzPVasenaAZZpZxBwGw_htnTbb3sGSemnk8eIrRVmV940rooMR9D6iEPBvpsh798BXm/exec';
+
+export const DEFAULT_DRIVE_FOLDER_ID = '1i4615Lg-hSGi8Fn4SdqmG9jJt2tl9yzZ';
+export const DEFAULT_DRIVE_FOLDER_URL =
+  'https://drive.google.com/drive/folders/1i4615Lg-hSGi8Fn4SdqmG9jJt2tl9yzZ?usp=drive_link';
 
 export const DEFAULT_NAMA_LEMBAGA = 'Lajnah Dai - DUWD';
 export const DEFAULT_NO_REKENING_BSI = '7777767407';
-export const DEFAULT_LOCAL_ADMIN_PASSCODE = 'ADMIN2026';
+export const DEFAULT_LOCAL_ADMIN_PASSCODE = '.';
 
 export const STORAGE_KEYS = {
   GAS_URL: 'kafalah_dai_gas_webapp_url',
