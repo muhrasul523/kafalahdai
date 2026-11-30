@@ -1,0 +1,6 @@
+{
+  "name": "Sistem Manajemen Kafalah Dai & Mutasi Rekening",
+  "description": "Aplikasi transparansi dan manajemen kafalah dai serta mutasi rekening BSI Lajnah Dai - DUWD berbasis arsitektur serverless Google Apps Script, Google Sheets, dan Google Drive.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

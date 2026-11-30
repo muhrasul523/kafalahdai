@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#059669" />
+      <stop offset="52%" stop-color="#0D9488" />
+      <stop offset="100%" stop-color="#0284C7" />
+    </linearGradient>
+    <linearGradient id="glassSheen" x1="64" y1="0" x2="64" y2="68" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bgGrad)" />
+  <rect x="4" y="4" width="120" height="62" rx="28" fill="url(#glassSheen)" />
+  <rect x="5.5" y="5.5" width="117" height="117" rx="26.5" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="3" />
+  <!-- Geometric 8-point institutional emblem (non-living geometric motif) -->
+  <g transform="translate(64 64)">
+    <rect x="-25" y="-25" width="50" height="50" rx="6" stroke="#FFFFFF" stroke-width="5" fill="#FFFFFF" fill-opacity="0.14" />
+    <rect x="-25" y="-25" width="50" height="50" rx="6" transform="rotate(45)" stroke="#FFFFFF" stroke-width="5" fill="#FFFFFF" fill-opacity="0.14" />
+    <circle cx="0" cy="0" r="10" fill="#FFFFFF" />
+  </g>
+</svg>

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mengalihkan — Sistem Manajemen Kafalah Dai &amp; Mutasi Rekening</title>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        background: linear-gradient(135deg, #ecfdf5 0%, #f0fdfa 45%, #f0f9ff 100%);
+        color: #0f172a;
+        padding: 24px;
+      }
+      .card {
+        max-width: 440px;
+        width: 100%;
+        background: rgba(255, 255, 255, 0.85);
+        backdrop-filter: blur(14px);
+        border: 1px solid rgba(255, 255, 255, 0.9);
+        border-radius: 24px;
+        padding: 32px;
+        text-align: center;
+        box-shadow: 0 12px 36px rgba(15, 23, 42, 0.08);
+      }
+      h1 {
+        font-size: 18px;
+        margin: 0 0 8px;
+        color: #065f46;
+      }
+      p {
+        font-size: 14px;
+        color: #475569;
+        margin: 0 0 20px;
+        line-height: 1.6;
+      }
+      a {
+        display: inline-block;
+        padding: 10px 20px;
+        background: #047857;
+        color: #ffffff;
+        text-decoration: none;
+        border-radius: 12px;
+        font-size: 14px;
+        font-weight: 600;
+      }
+    </style>
+    <script>
+      (function () {
+        try {
+          sessionStorage.setItem('kafalah_spa_redirect', window.location.href);
+        } catch (e) {}
+        var l = window.location;
+        var pathSegments = l.pathname.split('/').filter(Boolean);
+        // Jika di-host pada subpath GitHub Pages (misal /nama-repo/subpath), arahkan ke /nama-repo/
+        // Jika di-host pada custom domain (root /subpath), arahkan ke /
+        var isGithubIo = l.hostname.endsWith('.github.io');
+        var target = isGithubIo && pathSegments.length > 0
+          ? l.origin + '/' + pathSegments[0] + '/'
+          : l.origin + '/';
+        window.location.replace(target);
+      })();
+    </script>
+  </head>
+  <body>
+    <div class="card">
+      <h1>Mengembalikan ke Halaman Utama</h1>
+      <p>Halaman yang Anda buka sedang diarahkan kembali ke Sistem Manajemen Kafalah Dai &amp; Mutasi Rekening.</p>
+      <a href="./">Buka Aplikasi</a>
+    </div>
+  </body>
+</html>
