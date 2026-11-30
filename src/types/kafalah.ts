@@ -13,7 +13,11 @@ export type TxType = 'CR' | 'DB';
 
 export type BerlakuUntuk = 'CR' | 'DB' | 'Keduanya';
 
-export type StatusKlasifikasi = 'Belum Ditandai' | 'Sudah Ditandai';
+export type StatusKlasifikasi =
+  | 'Belum Diverifikasi'
+  | 'Sudah Diverifikasi'
+  | 'Belum Ditandai'
+  | 'Sudah Ditandai';
 
 export type BadgeColorKey =
   | 'emerald'

@@ -357,8 +357,7 @@ function handleGetInitialData_() {
     var tipe = String(row.Tipe || '').toUpperCase() === 'CR' ? 'CR' : 'DB';
     var kategori = String(row.Kategori || '').trim();
     var sumberDana = String(row.Sumber_Dana || '').trim();
-    var statusRaw = String(row.Status_Klasifikasi || '').trim();
-    var status = statusRaw === 'Sudah Ditandai' ? 'Sudah Ditandai' : 'Belum Ditandai';
+    var status = kategori !== '' ? 'Sudah Diverifikasi' : 'Belum Diverifikasi';
 
     return {
       txId: String(row.Tx_ID || ''),
@@ -632,7 +631,7 @@ function handleImportMutasiBatch_(payload) {
       Saldo: tx.saldo,
       Kategori: tx.kategori || '',
       Sumber_Dana: tx.tipe === 'CR' ? (tx.sumberDana || '') : '',
-      Status_Klasifikasi: tx.kategori ? 'Sudah Ditandai' : 'Belum Ditandai',
+      Status_Klasifikasi: tx.kategori ? 'Sudah Diverifikasi' : 'Belum Diverifikasi',
       Nama_File_Arsip: formattedArchiveName,
       Drive_File_ID: driveFileId,
       Created_At: nowIso
@@ -738,12 +737,21 @@ function handleUpdateTransaksiKlasifikasi_(payload) {
       ? (hasSumber ? newSumber : String(row[colSumber - 1] || '').trim())
       : '';
 
-    var finalStatus = (finalKategori !== '' || (rowTipe === 'CR' && finalSumber !== ''))
-      ? 'Sudah Ditandai'
-      : 'Belum Ditandai';
+    var finalStatus = finalKategori !== ''
+      ? 'Sudah Diverifikasi'
+      : 'Belum Diverifikasi';
 
-    if (payload.statusKlasifikasi === 'Belum Ditandai' || payload.statusKlasifikasi === 'Sudah Ditandai') {
-      finalStatus = payload.statusKlasifikasi;
+    if (
+      payload.statusKlasifikasi === 'Belum Diverifikasi' ||
+      payload.statusKlasifikasi === 'Sudah Diverifikasi' ||
+      payload.statusKlasifikasi === 'Belum Ditandai' ||
+      payload.statusKlasifikasi === 'Sudah Ditandai'
+    ) {
+      finalStatus =
+        payload.statusKlasifikasi === 'Sudah Diverifikasi' ||
+        payload.statusKlasifikasi === 'Sudah Ditandai'
+          ? 'Sudah Diverifikasi'
+          : 'Belum Diverifikasi';
     }
 
     row[colKategori - 1] = finalKategori;

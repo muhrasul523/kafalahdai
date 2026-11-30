@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpDown,
+  CheckCircle2,
   CheckSquare,
+  Clock,
   Loader2,
   RotateCcw,
   Save,
@@ -20,6 +22,7 @@ import {
   formatRupiah,
   formatTanggalDisplay,
   getCurrentPeriode,
+  isTransactionVerified,
 } from '../utils/formatters';
 
 type AdminTxSortKey =
@@ -34,6 +37,7 @@ interface AdminTransactionsViewProps {
   transaksiList: MutasiTransaksi[];
   availablePeriodes: string[];
   defaultPeriode: string;
+  initialStatusFilter?: 'ALL' | 'UNSET' | 'SET';
   masterKategori: MasterKategori[];
   masterSumberDana: MasterSumberDana[];
   onUpdateKlasifikasi: (params: {
@@ -49,6 +53,7 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
   transaksiList,
   availablePeriodes,
   defaultPeriode,
+  initialStatusFilter = 'ALL',
   masterKategori,
   masterSumberDana,
   onUpdateKlasifikasi,
@@ -56,7 +61,9 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
 }) => {
   const currentPeriode = getCurrentPeriode();
   const [periodeFilter, setPeriodeFilter] = useState<string>(defaultPeriode);
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'UNSET' | 'SET'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'UNSET' | 'SET'>(
+    initialStatusFilter
+  );
   const [tipeFilter, setTipeFilter] = useState<'ALL' | 'CR' | 'DB'>('ALL');
   const [kategoriFilter, setKategoriFilter] = useState<string>('');
   const [sumberFilter, setSumberFilter] = useState<string>('');
@@ -72,6 +79,10 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
   const [confirmDeleteTx, setConfirmDeleteTx] = useState<MutasiTransaksi | null>(null);
   const [deletingTx, setDeletingTx] = useState(false);
 
+  useEffect(() => {
+    setStatusFilter(initialStatusFilter);
+  }, [initialStatusFilter]);
+
   const activeKategori = useMemo(
     () => masterKategori.filter((k) => k.aktif),
     [masterKategori]
@@ -81,15 +92,59 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
     [masterSumberDana]
   );
 
+  // Rekap jumlah & nominal terverifikasi vs belum diverifikasi (Kredit & Debit) pada periode terpilih
+  const verifSummary = useMemo(() => {
+    const base = periodeFilter
+      ? transaksiList.filter((tx) => tx.periode === periodeFilter)
+      : transaksiList;
+
+    const s = {
+      total: base.length,
+      verifiedCount: 0,
+      unverifiedCount: 0,
+      verifiedCrCount: 0,
+      verifiedCrAmount: 0,
+      verifiedDbCount: 0,
+      verifiedDbAmount: 0,
+      unverifiedCrCount: 0,
+      unverifiedCrAmount: 0,
+      unverifiedDbCount: 0,
+      unverifiedDbAmount: 0,
+    };
+
+    for (const tx of base) {
+      const verified = isTransactionVerified(tx);
+      if (verified) {
+        s.verifiedCount++;
+        if (tx.tipe === 'CR') {
+          s.verifiedCrCount++;
+          s.verifiedCrAmount += tx.nominal;
+        } else {
+          s.verifiedDbCount++;
+          s.verifiedDbAmount += tx.nominal;
+        }
+      } else {
+        s.unverifiedCount++;
+        if (tx.tipe === 'CR') {
+          s.unverifiedCrCount++;
+          s.unverifiedCrAmount += tx.nominal;
+        } else {
+          s.unverifiedDbCount++;
+          s.unverifiedDbAmount += tx.nominal;
+        }
+      }
+    }
+    return s;
+  }, [transaksiList, periodeFilter]);
+
   const filteredList = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const filtered = transaksiList.filter((tx) => {
+      const verified = isTransactionVerified(tx);
       if (periodeFilter && tx.periode !== periodeFilter) return false;
       if (tipeFilter !== 'ALL' && tx.tipe !== tipeFilter) return false;
-      if (statusFilter === 'UNSET' && tx.statusKlasifikasi === 'Sudah Ditandai')
-        return false;
-      if (statusFilter === 'SET' && tx.statusKlasifikasi !== 'Sudah Ditandai')
-        return false;
+      if (statusFilter === 'UNSET' && verified) return false;
+      if (statusFilter === 'SET' && !verified) return false;
       if (kategoriFilter) {
         if (kategoriFilter === '__UNSET__') {
           if (tx.kategori.trim() !== '') return false;
@@ -147,11 +202,6 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
     searchQuery,
     sortBy,
   ]);
-
-  const unlabelledCount = useMemo(
-    () => transaksiList.filter((t) => t.statusKlasifikasi !== 'Sudah Ditandai').length,
-    [transaksiList]
-  );
 
   const allVisibleSelected =
     filteredList.length > 0 && filteredList.every((tx) => selectedIds.has(tx.txId));
@@ -246,18 +296,75 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
 
   return (
     <div className="space-y-5">
+      {/* Rekap Verifikasi Kredit & Debit untuk Periode Terpilih */}
+      <section className="glass-panel rounded-3xl p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-4 divide-y md:divide-y-0 md:divide-x divide-slate-200/70">
+        <div className="pt-1 md:pt-0 md:pr-4 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              Sudah Diverifikasi (Tayang di Publik)
+            </span>
+            <span className="text-sm font-extrabold font-mono-tabular text-emerald-800">
+              {formatNumberId(verifSummary.verifiedCount)} / {formatNumberId(verifSummary.total)} tx
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-slate-600 tabular-nums">
+            <span>
+              CR: <strong>{formatNumberId(verifSummary.verifiedCrCount)} tx</strong> (
+              <span className="font-mono-tabular font-semibold text-emerald-800">
+                {formatRupiah(verifSummary.verifiedCrAmount)}
+              </span>
+              )
+            </span>
+            <span>
+              DB: <strong>{formatNumberId(verifSummary.verifiedDbCount)} tx</strong> (
+              <span className="font-mono-tabular font-semibold text-slate-900">
+                {formatRupiah(verifSummary.verifiedDbAmount)}
+              </span>
+              )
+            </span>
+          </div>
+        </div>
+
+        <div className="pt-3 md:pt-0 md:pl-4 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-800">
+              <Clock className="w-4 h-4 shrink-0" />
+              Belum Diverifikasi (Tersembunyi dari Publik)
+            </span>
+            <span className="text-sm font-extrabold font-mono-tabular text-amber-800">
+              {formatNumberId(verifSummary.unverifiedCount)} tx
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-slate-600 tabular-nums">
+            <span>
+              CR: <strong>{formatNumberId(verifSummary.unverifiedCrCount)} tx</strong> (
+              <span className="font-mono-tabular font-semibold text-amber-800">
+                {formatRupiah(verifSummary.unverifiedCrAmount)}
+              </span>
+              )
+            </span>
+            <span>
+              DB: <strong>{formatNumberId(verifSummary.unverifiedDbCount)} tx</strong> (
+              <span className="font-mono-tabular font-semibold text-amber-800">
+                {formatRupiah(verifSummary.unverifiedDbAmount)}
+              </span>
+              )
+            </span>
+          </div>
+        </div>
+      </section>
+
       {/* Header & Filter Lengkap */}
       <section className="glass-panel rounded-3xl p-4 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 sm:pb-5 border-b border-slate-200/70">
           <div className="min-w-0">
             <h1 className="text-lg sm:text-xl font-bold text-slate-900">
-              Kelola Transaksi &amp; Klasifikasi
+              Verifikasi &amp; Kelola Transaksi
             </h1>
-            <p className="text-xs text-slate-500 mt-1 tabular-nums">
-              Tandai kategori (CR/DB) &amp; sumber dana (CR) satuan atau massal ·{' '}
-              <span className="font-semibold text-amber-800">
-                {formatNumberId(unlabelledCount)} belum ditandai
-              </span>
+            <p className="text-xs text-slate-500 mt-1">
+              Pilih <strong>Kategori</strong> pada transaksi untuk memverifikasi dan
+              menampilkannya ke halaman Publik.
             </p>
           </div>
 
@@ -282,7 +389,39 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 mt-4 sm:mt-5">
+        {/* Segmented Filter Cepat Status Verifikasi */}
+        <div className="mt-4 overflow-x-auto pb-1">
+          <div className="inline-flex items-center p-1 rounded-xl bg-slate-100/90 border border-slate-200/70">
+            {(
+              [
+                { key: 'ALL', label: `Semua (${verifSummary.total})` },
+                {
+                  key: 'UNSET',
+                  label: `Belum Diverifikasi (${verifSummary.unverifiedCount})`,
+                },
+                {
+                  key: 'SET',
+                  label: `Sudah Diverifikasi (${verifSummary.verifiedCount})`,
+                },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                onClick={() => setStatusFilter(opt.key)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                  statusFilter === opt.key
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 mt-4">
           <div className="relative sm:col-span-2">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -309,64 +448,6 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
             ))}
           </select>
 
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'UNSET' | 'SET')}
-            aria-label="Filter status klasifikasi"
-            className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
-          >
-            <option value="ALL">Semua Status</option>
-            <option value="UNSET">Belum Ditandai</option>
-            <option value="SET">Sudah Ditandai</option>
-          </select>
-
-          <select
-            value={kategoriFilter}
-            onChange={(e) => setKategoriFilter(e.target.value)}
-            aria-label="Filter kategori"
-            className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
-          >
-            <option value="">Semua Kategori</option>
-            <option value="__UNSET__">Belum Dikategorikan</option>
-            {masterKategori.map((k) => (
-              <option key={k.idKategori} value={k.namaKategori}>
-                {k.namaKategori}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={sumberFilter}
-            onChange={(e) => setSumberFilter(e.target.value)}
-            aria-label="Filter sumber dana"
-            className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
-          >
-            <option value="">Semua Sumber Dana</option>
-            <option value="__UNSET__">Belum Ditandai Sumber</option>
-            {masterSumberDana.map((s) => (
-              <option key={s.idSumber} value={s.namaSumber}>
-                {s.namaSumber}
-              </option>
-            ))}
-          </select>
-
-          <div className="relative">
-            <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as AdminTxSortKey)}
-              aria-label="Urutkan transaksi"
-              className="w-full min-w-0 pl-8 pr-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
-            >
-              <option value="date-desc">Urut: Terbaru</option>
-              <option value="date-asc">Urut: Terlama</option>
-              <option value="nominal-desc">Urut: Nominal Terbesar</option>
-              <option value="nominal-asc">Urut: Nominal Terkecil</option>
-              <option value="sumber-asc">Urut: Sumber Dana (A-Z)</option>
-              <option value="kategori-asc">Urut: Kategori (A-Z)</option>
-            </select>
-          </div>
-
           <div className="inline-flex items-center p-1 rounded-xl bg-slate-100/90 border border-slate-200/70 w-full justify-between">
             {(
               [
@@ -389,14 +470,61 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
               </button>
             ))}
           </div>
+
+          <select
+            value={kategoriFilter}
+            onChange={(e) => setKategoriFilter(e.target.value)}
+            aria-label="Filter kategori"
+            className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+          >
+            <option value="">Semua Kategori</option>
+            <option value="__UNSET__">Belum Diverifikasi</option>
+            {masterKategori.map((k) => (
+              <option key={k.idKategori} value={k.namaKategori}>
+                {k.namaKategori}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={sumberFilter}
+            onChange={(e) => setSumberFilter(e.target.value)}
+            aria-label="Filter sumber dana"
+            className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+          >
+            <option value="">Semua Sumber Dana</option>
+            <option value="__UNSET__">Belum Ditandai Sumber</option>
+            {masterSumberDana.map((s) => (
+              <option key={s.idSumber} value={s.namaSumber}>
+                {s.namaSumber}
+              </option>
+            ))}
+          </select>
+
+          <div className="relative sm:col-span-2">
+            <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as AdminTxSortKey)}
+              aria-label="Urutkan transaksi"
+              className="w-full min-w-0 pl-8 pr-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+            >
+              <option value="date-desc">Urut: Tanggal Terbaru</option>
+              <option value="date-asc">Urut: Tanggal Terlama</option>
+              <option value="nominal-desc">Urut: Nominal Terbesar</option>
+              <option value="nominal-asc">Urut: Nominal Terkecil</option>
+              <option value="sumber-asc">Urut: Sumber Dana (A-Z)</option>
+              <option value="kategori-asc">Urut: Kategori (A-Z)</option>
+            </select>
+          </div>
         </div>
       </section>
 
-      {/* Toolbar Klasifikasi Massal */}
+      {/* Toolbar Verifikasi Massal */}
       {selectedIds.size > 0 && (
         <section className="glass-panel rounded-2xl p-4 border-emerald-300/80 bg-emerald-50/75 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="text-xs font-bold text-emerald-950 tabular-nums">
-            {formatNumberId(selectedIds.size)} transaksi dipilih untuk klasifikasi massal
+            {formatNumberId(selectedIds.size)} transaksi dipilih untuk verifikasi massal
           </div>
 
           <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5">
@@ -406,7 +534,7 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
               aria-label="Pilih kategori massal"
               className="w-full sm:w-auto px-3 py-2 rounded-xl bg-white border border-emerald-200 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/25"
             >
-              <option value="">-- Terapkan Kategori --</option>
+              <option value="">-- Pilih Kategori (Verifikasi) --</option>
               {activeKategori.map((k) => (
                 <option key={k.idKategori} value={k.namaKategori}>
                   {k.namaKategori} ({k.berlakuUntuk})
@@ -440,7 +568,7 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
                 ) : (
                   <Save className="w-3.5 h-3.5" />
                 )}
-                Terapkan Massal
+                Verifikasi Massal
               </button>
 
               <button
@@ -455,11 +583,13 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
         </section>
       )}
 
-      {/* Daftar Edit Transaksi: Desktop Table + Mobile Card List */}
+      {/* Daftar Edit & Verifikasi: Desktop Table + Mobile Card List */}
       <section className="glass-panel rounded-3xl overflow-hidden">
         {filteredList.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-500">
-            Tidak ada transaksi yang cocok dengan filter saat ini.
+            {statusFilter === 'UNSET'
+              ? 'Semua transaksi pada periode ini sudah diverifikasi.'
+              : 'Tidak ada transaksi yang cocok dengan filter saat ini.'}
           </div>
         ) : (
           <>
@@ -483,9 +613,9 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
                       </button>
                     </th>
                     <th className="py-3.5 px-3">Tanggal</th>
-                    <th className="py-3.5 px-3">Uraian &amp; Referensi</th>
+                    <th className="py-3.5 px-3">Uraian &amp; Status Verifikasi</th>
                     <th className="py-3.5 px-3 text-right">Nominal</th>
-                    <th className="py-3.5 px-3">Kategori</th>
+                    <th className="py-3.5 px-3">Kategori (Verifikasi)</th>
                     <th className="py-3.5 px-3">Sumber Dana (CR)</th>
                     <th className="py-3.5 pl-3 pr-5 text-right">Aksi</th>
                   </tr>
@@ -494,12 +624,17 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
                   {filteredList.map((tx) => {
                     const isChecked = selectedIds.has(tx.txId);
                     const isSavingThis = savingRowId === tx.txId;
+                    const verified = isTransactionVerified(tx);
                     const kategoriOptions = getKategoriOptionsForType(tx.tipe);
                     return (
                       <tr
                         key={tx.txId}
                         className={`transition-colors ${
-                          isChecked ? 'bg-emerald-50/60' : 'hover:bg-slate-50/70'
+                          isChecked
+                            ? 'bg-emerald-50/60'
+                            : !verified
+                              ? 'bg-amber-50/35 hover:bg-amber-50/60'
+                              : 'hover:bg-slate-50/70'
                         }`}
                       >
                         <td className="py-3.5 pl-5 pr-2 align-top">
@@ -528,19 +663,23 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
                           <p className="text-slate-800 font-medium leading-snug break-words">
                             {tx.deskripsi}
                           </p>
-                          <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-slate-400 mt-1">
-                            <span className="font-mono-tabular">
+                          <div className="flex flex-wrap items-center gap-x-2 text-[11px] mt-1">
+                            <span className="font-mono-tabular text-slate-400">
                               {tx.ftNumber || 'Non-FT'}
                             </span>
-                            <span aria-hidden="true">·</span>
+                            <span aria-hidden="true" className="text-slate-300">
+                              ·
+                            </span>
                             <span
                               className={
-                                tx.statusKlasifikasi === 'Sudah Ditandai'
+                                verified
                                   ? 'text-emerald-700 font-semibold'
-                                  : 'text-amber-700 font-semibold'
+                                  : 'text-amber-800 font-semibold'
                               }
                             >
-                              {tx.statusKlasifikasi}
+                              {verified
+                                ? 'Terverifikasi · Tampil di Publik'
+                                : 'Belum Diverifikasi · Draft Admin'}
                             </span>
                           </div>
                         </td>
@@ -557,7 +696,7 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
                             {tx.tipe} · Saldo {formatRupiah(tx.saldo)}
                           </div>
                         </td>
-                        <td className="py-3.5 px-3 align-top min-w-[180px]">
+                        <td className="py-3.5 px-3 align-top min-w-[185px]">
                           <select
                             value={tx.kategori}
                             disabled={isSavingThis}
@@ -565,9 +704,13 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
                               void handleRowChange(tx, { kategori: e.target.value })
                             }
                             aria-label={`Kategori transaksi ${tx.txId}`}
-                            className="w-full px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                            className={`w-full px-2.5 py-2 rounded-xl bg-white border text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 ${
+                              verified
+                                ? 'border-emerald-200'
+                                : 'border-amber-300 bg-amber-50/40'
+                            }`}
                           >
-                            <option value="">-- Belum Ditandai --</option>
+                            <option value="">-- Pilih Kategori (Verifikasi) --</option>
                             {kategoriOptions.map((k) => (
                               <option key={k.idKategori} value={k.namaKategori}>
                                 {k.namaKategori}
@@ -629,7 +772,7 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
               </table>
             </div>
 
-            {/* Mobile Card List (Nyaman dipakai di HP tanpa saling menimpa) */}
+            {/* Mobile Card List */}
             <div className="md:hidden">
               <div className="px-4 py-3 border-b border-slate-200/70 bg-slate-50/70 flex items-center justify-between text-xs">
                 <button
@@ -644,18 +787,25 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
                   )}
                   Pilih Semua ({formatNumberId(filteredList.length)})
                 </button>
-                <span className="text-slate-500">Edit langsung per kartu</span>
+                <span className="text-slate-500">Pilih kategori = Verifikasi</span>
               </div>
 
               <div className="divide-y divide-slate-200/70">
                 {filteredList.map((tx) => {
                   const isChecked = selectedIds.has(tx.txId);
                   const isSavingThis = savingRowId === tx.txId;
+                  const verified = isTransactionVerified(tx);
                   const kategoriOptions = getKategoriOptionsForType(tx.tipe);
                   return (
                     <div
                       key={tx.txId}
-                      className={`p-4 space-y-3 ${isChecked ? 'bg-emerald-50/50' : ''}`}
+                      className={`p-4 space-y-3 ${
+                        isChecked
+                          ? 'bg-emerald-50/50'
+                          : !verified
+                            ? 'bg-amber-50/35'
+                            : ''
+                      }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-start gap-2.5 min-w-0">
@@ -678,8 +828,14 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
                                 {tx.jam}
                               </span>
                             </div>
-                            <div className="text-[11px] text-slate-400 font-mono-tabular truncate">
-                              {tx.ftNumber || 'Non-FT'} · {tx.statusKlasifikasi}
+                            <div
+                              className={`text-[11px] font-semibold mt-0.5 ${
+                                verified ? 'text-emerald-700' : 'text-amber-800'
+                              }`}
+                            >
+                              {verified
+                                ? 'Terverifikasi · Tampil di Publik'
+                                : 'Belum Diverifikasi · Draft Admin'}
                             </div>
                           </div>
                         </div>
@@ -706,7 +862,7 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
                       <div className="grid grid-cols-1 gap-2">
                         <div>
                           <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                            Kategori
+                            Kategori (Memilih kategori otomatis memverifikasi)
                           </label>
                           <select
                             value={tx.kategori}
@@ -714,9 +870,13 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
                             onChange={(e) =>
                               void handleRowChange(tx, { kategori: e.target.value })
                             }
-                            className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                            className={`w-full px-3 py-2 rounded-xl bg-white border text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 ${
+                              verified
+                                ? 'border-emerald-200'
+                                : 'border-amber-300 bg-amber-50/40'
+                            }`}
                           >
-                            <option value="">-- Belum Ditandai --</option>
+                            <option value="">-- Pilih Kategori (Verifikasi) --</option>
                             {kategoriOptions.map((k) => (
                               <option key={k.idKategori} value={k.namaKategori}>
                                 {k.namaKategori}

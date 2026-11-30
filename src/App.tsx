@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { LogOut, RefreshCw, Shield } from 'lucide-react';
 import { AdminAuthModal } from './components/AdminAuthModal';
+import { AdminDashboardView } from './components/AdminDashboardView';
 import { AdminImportPdfView } from './components/AdminImportPdfView';
 import { AdminSettingsView } from './components/AdminSettingsView';
 import { AdminTransactionsView } from './components/AdminTransactionsView';
@@ -20,7 +21,7 @@ import type {
   PublicTab,
   ToastMessage,
 } from './types/kafalah';
-import { getCurrentPeriode } from './utils/formatters';
+import { getCurrentPeriode, isTransactionVerified } from './utils/formatters';
 
 export default function App() {
   const currentPeriode = getCurrentPeriode();
@@ -35,6 +36,7 @@ export default function App() {
   const [adminCode, setAdminCode] = useState<string>('');
   const [publicTab, setPublicTab] = useState<PublicTab>('dashboard');
   const [adminTab, setAdminTab] = useState<AdminTab>('dashboard');
+  const [adminTxInitialFilter, setAdminTxInitialFilter] = useState<'ALL' | 'UNSET' | 'SET'>('ALL');
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
 
   // Default periode selalu bulan ini / berjalan (YYYY-MM)
@@ -95,15 +97,32 @@ export default function App() {
     void loadData(false);
   }, [loadData]);
 
-  // Selalu sertakan bulan berjalan agar filter bulan ini selalu tersedia di urutan atas
-  const availablePeriodes = useMemo(() => {
+  // Halaman Publik HANYA menampilkan & menghitung transaksi yang SUDAH DIVERIFIKASI (kategori sudah dipilih admin)
+  const verifiedTransaksiList = useMemo(
+    () => dataset.transaksi.filter((tx) => isTransactionVerified(tx)),
+    [dataset.transaksi]
+  );
+
+  const unverifiedTotalCount = useMemo(
+    () => dataset.transaksi.length - verifiedTransaksiList.length,
+    [dataset.transaksi.length, verifiedTransaksiList.length]
+  );
+
+  // Periode tersedia untuk Admin (semua transaksi) vs Publik (hanya transaksi terverifikasi + kebutuhan)
+  const availablePeriodesAdmin = useMemo(() => {
     const set = new Set<string>([currentPeriode]);
     dataset.kebutuhanKafalah.forEach((k) => k.periode && set.add(k.periode));
     dataset.transaksi.forEach((t) => t.periode && set.add(t.periode));
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [currentPeriode, dataset.kebutuhanKafalah, dataset.transaksi]);
 
-  // Klik logo di header: jika Mode Publik -> buka modal Kode Akses Admin
+  const availablePeriodesPublic = useMemo(() => {
+    const set = new Set<string>([currentPeriode]);
+    dataset.kebutuhanKafalah.forEach((k) => k.periode && set.add(k.periode));
+    verifiedTransaksiList.forEach((t) => t.periode && set.add(t.periode));
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [currentPeriode, dataset.kebutuhanKafalah, verifiedTransaksiList]);
+
   const handleLogoClick = () => {
     if (role === 'public') {
       setAuthModalOpen(true);
@@ -119,7 +138,7 @@ export default function App() {
       setRole('admin');
       setAdminTab('dashboard');
       setAuthModalOpen(false);
-      pushToast('success', 'Berhasil masuk Mode Admin', 'Akses penuh manajemen data diaktifkan.');
+      pushToast('success', 'Berhasil masuk Mode Admin', 'Akses penuh manajemen & verifikasi aktif.');
       return true;
     }
     return false;
@@ -129,7 +148,12 @@ export default function App() {
     setRole('public');
     setAdminCode('');
     setPublicTab('dashboard');
-    pushToast('info', 'Kembali ke Mode Publik', 'Tampilan kini dalam mode lihat saja.');
+    pushToast('info', 'Kembali ke Mode Publik', 'Hanya menampilkan data transaksi yang telah diverifikasi.');
+  };
+
+  const openVerificationQueue = () => {
+    setAdminTxInitialFilter('UNSET');
+    setAdminTab('kelola-transaksi');
   };
 
   // === HANDLER AKSI ADMIN ===
@@ -162,11 +186,18 @@ export default function App() {
         ...params,
       });
       await loadData(false);
-      pushToast('success', 'Klasifikasi diperbarui', res.message);
+      const isNowVerified = Boolean((params.kategori || '').trim() !== '');
+      pushToast(
+        'success',
+        isNowVerified ? 'Transaksi diverifikasi' : 'Klasifikasi diperbarui',
+        isNowVerified
+          ? 'Data kini tampil di halaman Publik.'
+          : res.message
+      );
     } catch (err) {
       pushToast(
         'error',
-        'Gagal memperbarui klasifikasi',
+        'Gagal memperbarui verifikasi',
         err instanceof Error ? err.message : undefined
       );
       throw err;
@@ -359,9 +390,15 @@ export default function App() {
   ];
 
   const adminNavItems: Array<{ key: AdminTab; label: string }> = [
-    { key: 'dashboard', label: 'Dashboard' },
+    { key: 'dashboard', label: 'Dashboard Admin' },
     { key: 'import-pdf', label: 'Import PDF' },
-    { key: 'kelola-transaksi', label: 'Kelola Transaksi' },
+    {
+      key: 'kelola-transaksi',
+      label:
+        unverifiedTotalCount > 0
+          ? `Verifikasi (${unverifiedTotalCount})`
+          : 'Verifikasi',
+    },
     { key: 'kebutuhan', label: 'Kebutuhan Kafalah' },
     { key: 'pengaturan', label: 'Pengaturan' },
   ];
@@ -421,8 +458,13 @@ export default function App() {
                     <button
                       key={item.key}
                       type="button"
-                      onClick={() => setAdminTab(item.key)}
-                      className={`py-1.5 border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      onClick={() => {
+                        if (item.key === 'kelola-transaksi') {
+                          setAdminTxInitialFilter('ALL');
+                        }
+                        setAdminTab(item.key);
+                      }}
+                      className={`py-1.5 border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
                         active
                           ? 'border-emerald-700 text-emerald-800'
                           : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
@@ -470,7 +512,7 @@ export default function App() {
           </div>
         </div>
 
-        {/* Navigasi Mobile / Tablet (Single-Line Scrollable, Anti-Wrap) */}
+        {/* Navigasi Mobile / Tablet */}
         <nav
           aria-label="Navigasi seluler"
           className="lg:hidden border-t border-slate-200/60 px-3.5 py-1.5 overflow-x-auto flex items-center gap-4 text-xs font-semibold"
@@ -499,8 +541,13 @@ export default function App() {
                   <button
                     key={item.key}
                     type="button"
-                    onClick={() => setAdminTab(item.key)}
-                    className={`py-1 border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    onClick={() => {
+                      if (item.key === 'kelola-transaksi') {
+                        setAdminTxInitialFilter('ALL');
+                      }
+                      setAdminTab(item.key);
+                    }}
+                    className={`py-1 border-b-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
                       active
                         ? 'border-emerald-700 text-emerald-800'
                         : 'border-transparent text-slate-600'
@@ -521,10 +568,10 @@ export default function App() {
               <DashboardView
                 config={dataset.config}
                 selectedPeriode={selectedPeriode}
-                availablePeriodes={availablePeriodes}
+                availablePeriodes={availablePeriodesPublic}
                 onSelectPeriode={setSelectedPeriode}
                 kebutuhanList={dataset.kebutuhanKafalah}
-                transaksiList={dataset.transaksi}
+                transaksiList={verifiedTransaksiList}
                 masterKategori={dataset.masterKategori}
                 masterSumberDana={dataset.masterSumberDana}
                 loading={loading}
@@ -533,8 +580,8 @@ export default function App() {
 
             {publicTab === 'transaksi' && (
               <PublicTransactionsView
-                transaksiList={dataset.transaksi}
-                availablePeriodes={availablePeriodes}
+                transaksiList={verifiedTransaksiList}
+                availablePeriodes={availablePeriodesPublic}
                 defaultPeriode={selectedPeriode}
                 masterKategori={dataset.masterKategori}
                 masterSumberDana={dataset.masterSumberDana}
@@ -545,23 +592,26 @@ export default function App() {
               <KafalahNeedsView
                 isAdmin={false}
                 kebutuhanList={dataset.kebutuhanKafalah}
-                transaksiList={dataset.transaksi}
+                transaksiList={verifiedTransaksiList}
               />
             )}
           </>
         ) : (
           <>
             {adminTab === 'dashboard' && (
-              <DashboardView
+              <AdminDashboardView
                 config={dataset.config}
                 selectedPeriode={selectedPeriode}
-                availablePeriodes={availablePeriodes}
+                availablePeriodes={availablePeriodesAdmin}
                 onSelectPeriode={setSelectedPeriode}
                 kebutuhanList={dataset.kebutuhanKafalah}
                 transaksiList={dataset.transaksi}
                 masterKategori={dataset.masterKategori}
                 masterSumberDana={dataset.masterSumberDana}
+                logUploadList={dataset.logUploadPdf}
                 loading={loading}
+                onGoToVerifyUnverified={openVerificationQueue}
+                onGoToImportPdf={() => setAdminTab('import-pdf')}
               />
             )}
 
@@ -571,14 +621,16 @@ export default function App() {
                 logUploadList={dataset.logUploadPdf}
                 onCheckDuplicates={api.previewCheckDuplicates}
                 onImportBatch={handleImportBatch}
+                onGoToVerifyUnverified={openVerificationQueue}
               />
             )}
 
             {adminTab === 'kelola-transaksi' && (
               <AdminTransactionsView
                 transaksiList={dataset.transaksi}
-                availablePeriodes={availablePeriodes}
+                availablePeriodes={availablePeriodesAdmin}
                 defaultPeriode={selectedPeriode}
+                initialStatusFilter={adminTxInitialFilter}
                 masterKategori={dataset.masterKategori}
                 masterSumberDana={dataset.masterSumberDana}
                 onUpdateKlasifikasi={handleUpdateKlasifikasi}
@@ -590,7 +642,7 @@ export default function App() {
               <KafalahNeedsView
                 isAdmin={true}
                 kebutuhanList={dataset.kebutuhanKafalah}
-                transaksiList={dataset.transaksi}
+                transaksiList={verifiedTransaksiList}
                 onSave={handleSaveKebutuhan}
                 onDelete={handleDeleteKebutuhan}
               />

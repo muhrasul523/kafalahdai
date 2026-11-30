@@ -812,23 +812,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </section>
 
       {/* Catatan Ringkas Periode */}
-      {(metrics.kebutuhan?.catatan || metrics.countBelumDitandai > 0) && (
-        <section className="glass-panel rounded-2xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-slate-600">
-          <div className="min-w-0">
-            {metrics.kebutuhan?.catatan ? (
-              <span>
-                <strong className="font-semibold text-slate-800">Catatan Periode:</strong>{' '}
-                {metrics.kebutuhan.catatan}
-              </span>
-            ) : (
-              <span>Rekap dihitung otomatis dari mutasi rekening yang tersimpan.</span>
-            )}
-          </div>
-          {metrics.countBelumDitandai > 0 && (
-            <span className="font-medium text-amber-800 tabular-nums shrink-0">
-              {formatNumberId(metrics.countBelumDitandai)} mutasi belum ditandai klasifikasinya
-            </span>
-          )}
+      {metrics.kebutuhan?.catatan && (
+        <section className="glass-panel rounded-2xl px-5 py-4 text-xs text-slate-600">
+          <strong className="font-semibold text-slate-800">Catatan Periode:</strong>{' '}
+          {metrics.kebutuhan.catatan}
         </section>
       )}
     </div>

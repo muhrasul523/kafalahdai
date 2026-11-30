@@ -1,5 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  ArrowDownLeft,
+  ArrowRight,
+  ArrowUpRight,
   CheckCircle2,
   CloudUpload,
   ExternalLink,
@@ -8,6 +11,7 @@ import {
   FolderArchive,
   Loader2,
   RefreshCw,
+  ShieldAlert,
   Upload,
 } from 'lucide-react';
 import type {
@@ -48,6 +52,7 @@ interface AdminImportPdfViewProps {
     namaFileDrive: string;
     linkDrive: string;
   }>;
+  onGoToVerifyUnverified: () => void;
 }
 
 export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
@@ -55,6 +60,7 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
   logUploadList,
   onCheckDuplicates,
   onImportBatch,
+  onGoToVerifyUnverified,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -80,6 +86,52 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
     transaksiDuplikat: number;
     linkDrive: string;
   } | null>(null);
+
+  // Ringkasan langsung Debit, Kredit, dan Total (jumlah transaksi & nominal) dari hasil baca PDF
+  const pdfSummary = useMemo(() => {
+    let crCountAll = 0;
+    let crAmountAll = 0;
+    let dbCountAll = 0;
+    let dbAmountAll = 0;
+
+    let crCountNew = 0;
+    let crAmountNew = 0;
+    let dbCountNew = 0;
+    let dbAmountNew = 0;
+
+    for (const tx of parsedRows) {
+      if (tx.tipe === 'CR') {
+        crCountAll++;
+        crAmountAll += tx.nominal;
+        if (!tx.isDuplicate) {
+          crCountNew++;
+          crAmountNew += tx.nominal;
+        }
+      } else {
+        dbCountAll++;
+        dbAmountAll += tx.nominal;
+        if (!tx.isDuplicate) {
+          dbCountNew++;
+          dbAmountNew += tx.nominal;
+        }
+      }
+    }
+
+    return {
+      totalCountAll: parsedRows.length,
+      totalCountNew: crCountNew + dbCountNew,
+      crCountAll,
+      crAmountAll,
+      dbCountAll,
+      dbAmountAll,
+      crCountNew,
+      crAmountNew,
+      dbCountNew,
+      dbAmountNew,
+      netAll: crAmountAll - dbAmountAll,
+      netNew: crAmountNew - dbAmountNew,
+    };
+  }, [parsedRows]);
 
   const processPdfFile = async (file: File) => {
     if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
@@ -178,7 +230,6 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
         linkDrive: res.linkDrive,
       });
 
-      // Reset area pratinjau agar tidak terklik ganda
       setSelectedFile(null);
       setPdfBase64('');
       setParsedRows([]);
@@ -204,19 +255,18 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Panel Upload & Ekstraksi PDF */}
-      <section className="glass-panel rounded-3xl p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 border-b border-slate-200/70">
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">
+      <section className="glass-panel rounded-3xl p-5 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 sm:pb-5 border-b border-slate-200/70">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold text-slate-900">
               Import Mutasi Rekening PDF BSI
             </h1>
             <p className="text-xs text-slate-500 mt-1">
-              Ekstraksi presisi berbasis koordinat X/Y (FT &amp; Non-FT, deskripsi
-              multi-baris), pencegahan duplikasi berbasis Tx_ID, dan arsip otomatis ke
-              Google Drive.
+              Otomatis membaca jumlah transaksi &amp; nominal Debit, Kredit, serta Total,
+              mencegah duplikasi via Tx_ID, dan mengarsipkan PDF ke Google Drive.
             </p>
           </div>
-          <div className="text-xs text-slate-500 font-mono-tabular whitespace-nowrap">
+          <div className="text-xs text-slate-500 font-mono-tabular whitespace-nowrap shrink-0">
             Rekening: <strong className="text-slate-800">{config.noRekeningBsi}</strong>
           </div>
         </div>
@@ -237,7 +287,7 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
               fileInputRef.current?.click();
             }
           }}
-          className={`mt-5 rounded-2xl border-2 border-dashed p-8 text-center transition-colors cursor-pointer ${
+          className={`mt-5 rounded-2xl border-2 border-dashed p-6 sm:p-8 text-center transition-colors cursor-pointer ${
             dragging
               ? 'border-emerald-600 bg-emerald-50/70'
               : 'border-slate-300/90 bg-white/60 hover:border-emerald-500 hover:bg-emerald-50/30'
@@ -256,7 +306,7 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
               <Loader2 className="w-8 h-8 text-emerald-700 animate-spin" />
               <div>
                 <p className="text-sm font-bold text-slate-900">
-                  Mengekstrak teks &amp; memeriksa duplikasi Tx_ID...
+                  Mengekstrak transaksi &amp; menghitung ringkasan Debit/Kredit...
                 </p>
                 <p className="text-xs text-slate-500 mt-1">
                   Membaca koordinat kolom Tanggal, Referensi FT, Uraian, Nominal, dan Saldo.
@@ -272,7 +322,7 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
                 <p className="text-sm font-bold text-slate-900">
                   Seret file PDF Rekening Koran BSI ke sini, atau klik untuk memilih file
                 </p>
-                <p className="text-xs text-slate-500 mt-1">
+                <p className="text-xs text-slate-500 mt-1 break-all">
                   Format arsip otomatis:{' '}
                   <span className="font-mono-tabular text-slate-700">
                     {archivePreviewName}
@@ -291,45 +341,59 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
 
         {lastSuccessArchive && (
           <div className="mt-4 rounded-2xl bg-emerald-50/90 border border-emerald-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-3">
+            <div className="flex items-start gap-3 min-w-0">
               <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
-              <div className="text-xs text-emerald-950 space-y-0.5">
+              <div className="text-xs text-emerald-950 space-y-1 min-w-0">
                 <p className="font-bold text-sm">Import &amp; Arsip Berhasil Disimpan</p>
                 <p className="tabular-nums">
                   <strong>{formatNumberId(lastSuccessArchive.transaksiBaru)}</strong> transaksi
-                  baru ditambahkan ·{' '}
+                  baru masuk berstatus <strong>Belum Diverifikasi</strong> ·{' '}
                   <strong>{formatNumberId(lastSuccessArchive.transaksiDuplikat)}</strong>{' '}
                   duplikat dilewati.
                 </p>
-                <p className="font-mono-tabular text-emerald-800">
+                <p className="font-mono-tabular text-emerald-800 break-all">
                   Arsip: {lastSuccessArchive.namaFileDrive}
                 </p>
               </div>
             </div>
-            {lastSuccessArchive.linkDrive && (
-              <a
-                href={lastSuccessArchive.linkDrive}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-emerald-200 text-xs font-semibold text-emerald-800 hover:bg-emerald-100/60 transition-colors whitespace-nowrap shrink-0"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                Buka PDF di Drive
-              </a>
-            )}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {lastSuccessArchive.linkDrive && (
+                <a
+                  href={lastSuccessArchive.linkDrive}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-emerald-200 text-xs font-semibold text-emerald-800 hover:bg-emerald-100/60 transition-colors whitespace-nowrap"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Buka PDF
+                </a>
+              )}
+              {lastSuccessArchive.transaksiBaru > 0 && (
+                <button
+                  type="button"
+                  onClick={onGoToVerifyUnverified}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Verifikasi Sekarang
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         )}
       </section>
 
-      {/* Panel Pratinjau Hasil Ekstraksi & Konfirmasi Import */}
+      {/* PANEL RINGKASAN HASIL BACA PDF (DEBIT, KREDIT & TOTAL — JUMLAH & NOMINAL) */}
       {parsedRows.length > 0 && selectedFile && (
         <section className="glass-panel rounded-3xl overflow-hidden">
-          <div className="p-6 border-b border-slate-200/70 space-y-5">
+          <div className="p-5 sm:p-6 border-b border-slate-200/70 space-y-5">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div>
+              <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500 mb-1">
-                  <FileText className="w-3.5 h-3.5 text-emerald-700" />
-                  <span className="font-semibold text-slate-800">{selectedFile.name}</span>
+                  <FileText className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                  <span className="font-semibold text-slate-800 break-all">
+                    {selectedFile.name}
+                  </span>
                   <span aria-hidden="true">·</span>
                   <span className="tabular-nums">{totalPages} halaman</span>
                   {detectedAccount && (
@@ -340,13 +404,13 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
                   )}
                 </div>
                 <h2 className="text-lg font-bold text-slate-900">
-                  Pratinjau Ekstraksi &amp; Cek Duplikasi
+                  Ringkasan Baca PDF &amp; Cek Duplikasi
                 </h2>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl px-3 py-2">
-                  <span>Periode Mutasi</span>
+                  <span>Periode</span>
                   <input
                     type="month"
                     value={periodeMutasi}
@@ -372,7 +436,7 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
                   type="button"
                   onClick={handleConfirmImport}
                   disabled={importing}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   {importing ? (
                     <>
@@ -382,36 +446,103 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
                   ) : (
                     <>
                       <CloudUpload className="w-4 h-4" />
-                      Simpan {formatNumberId(stats.baru)} Transaksi Baru &amp; Arsipkan PDF
+                      Simpan {formatNumberId(stats.baru)} Baru &amp; Arsipkan PDF
                     </>
                   )}
                 </button>
               </div>
             </div>
 
-            {/* Ringkasan Statistik Pratinjau + Filter Segmented */}
-            <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-200/60">
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs tabular-nums">
-                <span className="text-slate-600">
-                  Terbaca:{' '}
-                  <strong className="text-slate-900 font-mono-tabular">
-                    {formatNumberId(stats.total)}
+            {/* 3 Kolom Ringkasan Langsung Debit, Kredit, Total */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-3 border-t border-slate-200/70 divide-y md:divide-y-0 md:divide-x divide-slate-200/70">
+              <div className="pt-1 md:pt-0 md:pr-4 space-y-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-500 inline-flex items-center gap-1.5">
+                    <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-700" />
+                    Kredit / Dana Masuk (CR)
+                  </span>
+                  <span className="font-mono-tabular font-bold text-slate-800">
+                    {formatNumberId(pdfSummary.crCountAll)} tx
+                  </span>
+                </div>
+                <p className="text-lg font-bold font-mono-tabular text-emerald-800">
+                  {formatRupiah(pdfSummary.crAmountAll)}
+                </p>
+                <p className="text-[11px] text-slate-500 tabular-nums">
+                  Baru masuk:{' '}
+                  <strong className="text-emerald-700">
+                    {formatNumberId(pdfSummary.crCountNew)} tx (
+                    {formatRupiah(pdfSummary.crAmountNew)})
                   </strong>
-                </span>
-                <span className="text-emerald-800">
-                  Status BARU:{' '}
-                  <strong className="font-mono-tabular">
-                    {formatNumberId(stats.baru)}
-                  </strong>
-                </span>
-                <span className="text-amber-800">
-                  Status DUPLIKAT (dilewati):{' '}
-                  <strong className="font-mono-tabular">
-                    {formatNumberId(stats.duplikat)}
-                  </strong>
-                </span>
+                </p>
               </div>
 
+              <div className="pt-3 md:pt-0 md:px-4 space-y-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-500 inline-flex items-center gap-1.5">
+                    <ArrowUpRight className="w-3.5 h-3.5 text-sky-700" />
+                    Debit / Dana Keluar (DB)
+                  </span>
+                  <span className="font-mono-tabular font-bold text-slate-800">
+                    {formatNumberId(pdfSummary.dbCountAll)} tx
+                  </span>
+                </div>
+                <p className="text-lg font-bold font-mono-tabular text-slate-900">
+                  {formatRupiah(pdfSummary.dbAmountAll)}
+                </p>
+                <p className="text-[11px] text-slate-500 tabular-nums">
+                  Baru masuk:{' '}
+                  <strong className="text-sky-800">
+                    {formatNumberId(pdfSummary.dbCountNew)} tx (
+                    {formatRupiah(pdfSummary.dbAmountNew)})
+                  </strong>
+                </p>
+              </div>
+
+              <div className="pt-3 md:pt-0 md:pl-4 space-y-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-500">
+                    Total Transaksi &amp; Selisih (Net)
+                  </span>
+                  <span className="font-mono-tabular font-bold text-slate-900">
+                    {formatNumberId(pdfSummary.totalCountAll)} tx
+                  </span>
+                </div>
+                <p
+                  className={`text-lg font-bold font-mono-tabular ${
+                    pdfSummary.netAll >= 0 ? 'text-teal-800' : 'text-rose-700'
+                  }`}
+                >
+                  {pdfSummary.netAll >= 0 ? '+' : ''}
+                  {formatRupiah(pdfSummary.netAll)}
+                </p>
+                <p className="text-[11px] text-slate-500 tabular-nums">
+                  Baru:{' '}
+                  <strong className="text-emerald-700">
+                    {formatNumberId(stats.baru)}
+                  </strong>{' '}
+                  · Duplikat dilewati:{' '}
+                  <strong className="text-amber-700">
+                    {formatNumberId(stats.duplikat)}
+                  </strong>
+                </p>
+              </div>
+            </div>
+
+            {/* Pengingat Alur Verifikasi Admin */}
+            <div className="rounded-xl bg-amber-50/80 border border-amber-200/80 px-4 py-3 flex items-start gap-2.5 text-xs text-amber-950">
+              <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
+                Seluruh <strong>{formatNumberId(stats.baru)} transaksi baru</strong> akan
+                disimpan terlebih dahulu dengan status <strong>Belum Diverifikasi</strong>{' '}
+                sehingga <strong>belum tampil di halaman Publik</strong>. Setelah admin
+                memilih kategorinya di menu <strong>Verifikasi &amp; Transaksi</strong>,
+                data otomatis terverifikasi dan tampil ke publik.
+              </p>
+            </div>
+
+            {/* Filter Status Pratinjau */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200/70">
                 {(
                   [
@@ -454,7 +585,11 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
                 {visiblePreviewRows.map((tx, idx) => (
                   <tr
                     key={`${tx.txId}-${idx}`}
-                    className={tx.isDuplicate ? 'bg-amber-50/40 text-slate-500' : 'hover:bg-emerald-50/30'}
+                    className={
+                      tx.isDuplicate
+                        ? 'bg-amber-50/40 text-slate-500'
+                        : 'hover:bg-emerald-50/30'
+                    }
                   >
                     <td className="py-3 px-4 whitespace-nowrap font-bold">
                       {tx.isDuplicate ? (
@@ -497,7 +632,7 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
 
       {/* Riwayat Arsip PDF (Log_Upload_PDF) */}
       <section className="glass-panel rounded-3xl overflow-hidden">
-        <div className="p-6 border-b border-slate-200/70 flex items-center justify-between gap-3">
+        <div className="p-5 sm:p-6 border-b border-slate-200/70 flex items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-slate-900">
               Riwayat Upload &amp; Arsip PDF Mutasi
@@ -579,7 +714,6 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
         )}
       </section>
 
-      {/* Info Ringkas Penanganan Duplikasi */}
       <section className="glass-panel rounded-2xl px-5 py-4 flex items-start gap-3 text-xs text-slate-600">
         <RefreshCw className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
         <p className="leading-relaxed">

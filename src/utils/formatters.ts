@@ -200,3 +200,15 @@ export function isKafalahOutflowCategory(kategori: string): boolean {
   const lower = (kategori || '').toLowerCase();
   return lower.includes('kafalah');
 }
+
+/**
+ * Aturan verifikasi transaksi:
+ * Transaksi dinyatakan SUDAH DIVERIFIKASI oleh admin apabila kategorinya telah dipilih.
+ * Transaksi yang belum diverifikasi (kategori kosong) tidak ditampilkan pada halaman publik.
+ */
+export function isTransactionVerified(tx: {
+  kategori?: string;
+  statusKlasifikasi?: string;
+}): boolean {
+  return Boolean((tx.kategori || '').trim() !== '');
+}

@@ -321,7 +321,7 @@ export async function importMutasiBatch(params: {
       saldo: tx.saldo,
       kategori: '',
       sumberDana: '',
-      statusKlasifikasi: 'Belum Ditandai',
+      statusKlasifikasi: 'Belum Diverifikasi',
       namaFileArsip: formattedName,
       driveFileId: '',
       createdAt: nowIso,
@@ -387,9 +387,7 @@ export async function updateTransaksiKlasifikasi(params: {
         : '';
 
     const computedStatus: StatusKlasifikasi =
-      nextKategori !== '' || (tx.tipe === 'CR' && nextSumber !== '')
-        ? 'Sudah Ditandai'
-        : 'Belum Ditandai';
+      nextKategori !== '' ? 'Sudah Diverifikasi' : 'Belum Diverifikasi';
 
     return {
       ...tx,

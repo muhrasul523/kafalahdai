@@ -28,17 +28,12 @@ jobs:
           node-version: 22
 
       - name: Install dependencies
-        run: |
-          if [ -f package-lock.json ]; then
-            npm ci
-          else
-            npm install --no-audit --no-fund
-          fi
+        run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: Build production bundle
         run: npm run build
 
-      - name: Ensure SPA fallback and CNAME exist in dist
+      - name: Verify build output for GitHub Pages
         run: |
           test -f dist/index.html
           test -f dist/404.html
