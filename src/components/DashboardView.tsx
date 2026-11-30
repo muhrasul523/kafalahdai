@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpDown,
@@ -26,6 +26,7 @@ import {
   formatRupiah,
   getCurrentPeriode,
   isKafalahOutflowCategory,
+  normalizeKebutuhanItem,
 } from '../utils/formatters';
 
 type BreakdownSortKey =
@@ -72,6 +73,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [sumberFilter, setSumberFilter] = useState<string>('');
   const [kategoriFilter, setKategoriFilter] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const deferredSearch = useDeferredValue(searchQuery);
   const [sortBy, setSortBy] = useState<BreakdownSortKey>('amount-desc');
 
   const hasExtraFilter =
@@ -96,8 +98,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return map;
   }, [masterKategori]);
 
+  const allSumberOptions = useMemo(() => {
+    const set = new Set<string>(masterSumberDana.map((s) => s.namaSumber));
+    transaksiList.forEach((tx) => {
+      if (tx.sumberDana.trim()) set.add(tx.sumberDana.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+  }, [masterSumberDana, transaksiList]);
+
   const metrics = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
 
     const filteredTx = transaksiList.filter((tx) => {
       if (selectedPeriode && tx.periode !== selectedPeriode) return false;
@@ -122,6 +132,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       if (q) {
         const hay = [
           tx.deskripsi,
+          tx.keterangan,
           tx.ftNumber,
           tx.kategori,
           tx.sumberDana,
@@ -136,19 +147,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       return true;
     });
 
+    const normalizedKebutuhanList = kebutuhanList.map((k) => normalizeKebutuhanItem(k));
     const kebutuhan = selectedPeriode
-      ? kebutuhanList.find((k) => k.periode === selectedPeriode) ?? null
+      ? normalizedKebutuhanList.find((k) => k.periode === selectedPeriode) ?? null
       : null;
 
     const totalKebutuhan = selectedPeriode
       ? kebutuhan?.totalKebutuhan ?? 0
-      : kebutuhanList.reduce((acc, item) => acc + item.totalKebutuhan, 0);
+      : normalizedKebutuhanList.reduce((acc, item) => acc + item.totalKebutuhan, 0);
 
-    const jumlahDai = selectedPeriode
-      ? kebutuhan?.jumlahDai ?? 0
-      : kebutuhanList[0]?.jumlahDai ?? 0;
-
-    const nominalPerDai = kebutuhan?.nominalPerDai ?? 0;
+    const totalPenerima = selectedPeriode
+      ? kebutuhan?.totalPenerima ?? 0
+      : normalizedKebutuhanList[0]?.totalPenerima ?? 0;
 
     let totalDanaMasuk = 0;
     let totalDanaKeluar = 0;
@@ -243,8 +253,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return {
       kebutuhan,
       totalKebutuhan,
-      jumlahDai,
-      nominalPerDai,
+      totalPenerima,
       totalDanaMasuk,
       totalDanaKeluar,
       realisasiKafalahKeluar,
@@ -267,7 +276,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     tipeFilter,
     sumberFilter,
     kategoriFilter,
-    searchQuery,
+    deferredSearch,
     sortBy,
   ]);
 
@@ -469,9 +478,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           >
             <option value="">Semua Sumber Dana</option>
             <option value="__UNSET__">Belum Ditandai Sumber</option>
-            {masterSumberDana.map((s) => (
-              <option key={s.idSumber} value={s.namaSumber}>
-                {s.namaSumber}
+            {allSumberOptions.map((nama) => (
+              <option key={nama} value={nama}>
+                {nama}
               </option>
             ))}
           </select>
@@ -522,15 +531,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {formatRupiah(metrics.totalKebutuhan)}
           </p>
           <p className="text-xs text-slate-500 mt-2 tabular-nums leading-relaxed">
-            {metrics.jumlahDai > 0 ? (
+            {metrics.totalPenerima > 0 ? (
               <>
                 <span className="font-semibold text-slate-700">
-                  {formatNumberId(metrics.jumlahDai)} Dai
+                  {formatNumberId(metrics.totalPenerima)} Penerima
                 </span>
-                {metrics.nominalPerDai > 0 && (
+                {metrics.kebutuhan && (
                   <>
                     <span aria-hidden="true"> · </span>
-                    <span>{formatRupiah(metrics.nominalPerDai)} / dai</span>
+                    <span>
+                      {metrics.kebutuhan.jumlahDai} Dai, {metrics.kebutuhan.jumlahDaiyah} Daiyah
+                    </span>
                   </>
                 )}
               </>

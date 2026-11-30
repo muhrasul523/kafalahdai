@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LogOut, RefreshCw, Shield } from 'lucide-react';
 import { AdminAuthModal } from './components/AdminAuthModal';
 import { AdminDashboardView } from './components/AdminDashboardView';
@@ -8,6 +8,7 @@ import { AdminTransactionsView } from './components/AdminTransactionsView';
 import { AppLogo } from './components/AppLogo';
 import { DashboardView } from './components/DashboardView';
 import { KafalahNeedsView } from './components/KafalahNeedsView';
+import { KafalahRecapView } from './components/KafalahRecapView';
 import { PublicTransactionsView } from './components/PublicTransactionsView';
 import { ToastNotification } from './components/ToastNotification';
 import { createInitialSeedDataset } from './data/initialSeedData';
@@ -19,16 +20,33 @@ import type {
   BerlakuUntuk,
   ParsedBsiTransaction,
   PublicTab,
+  RowSaveStatus,
+  StatusKlasifikasi,
   ToastMessage,
+  TransaksiPatchItem,
 } from './types/kafalah';
+import {
+  applyDynamicFavicon,
+  setCachedLogoDataUrl,
+} from './utils/brandingAssets';
 import { getCurrentPeriode, isTransactionVerified } from './utils/formatters';
 
 export default function App() {
   const currentPeriode = getCurrentPeriode();
-  const [dataset, setDataset] = useState<AppDataset>(() => createInitialSeedDataset());
-  const [dataSource, setDataSource] = useState<'live-gas' | 'local-preview'>('local-preview');
+
+  // Hidrasi INSTAN dari cache SWR lokal (<50ms, tanpa layar loading membeku)
+  const initialHydration = useMemo(() => api.readCachedDataset(), []);
+
+  const [dataset, setDataset] = useState<AppDataset>(
+    () => initialHydration?.dataset ?? createInitialSeedDataset()
+  );
+  const [dataSource, setDataSource] = useState<'live-gas' | 'local-preview'>(
+    () => initialHydration?.source ?? (api.isLiveBackendConfigured() ? 'live-gas' : 'local-preview')
+  );
   const [gasUrl, setGasUrl] = useState<string>(() => api.getSavedGasUrl());
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState<boolean>(
+    () => !initialHydration && api.isLiveBackendConfigured()
+  );
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
   // Role & Navigation
@@ -39,11 +57,21 @@ export default function App() {
   const [adminTxInitialFilter, setAdminTxInitialFilter] = useState<'ALL' | 'UNSET' | 'SET'>('ALL');
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
 
-  // Default periode selalu bulan ini / berjalan (YYYY-MM)
+  // Default periode dashboard selalu bulan ini / berjalan (YYYY-MM)
   const [selectedPeriode, setSelectedPeriode] = useState<string>(currentPeriode);
 
   // Toasts
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  // === ANTREAN SIMPAN VERIFIKASI LATAR BELAKANG (NON-BLOCKING BATCHED QUEUE) ===
+  const [rowSaveStatuses, setRowSaveStatuses] = useState<Record<string, RowSaveStatus>>({});
+  const pendingPatchesRef = useRef<Map<string, TransaksiPatchItem>>(new Map());
+  const lastAttemptedPatchesRef = useRef<Map<string, TransaksiPatchItem>>(new Map());
+  const flushTimerRef = useRef<number | null>(null);
+  const flushingRef = useRef<boolean>(false);
+  const savedClearTimersRef = useRef<Map<string, number>>(new Map());
+  const adminCodeRef = useRef<string>(adminCode);
+  adminCodeRef.current = adminCode;
 
   const pushToast = useCallback(
     (type: ToastMessage['type'], title: string, description?: string) => {
@@ -51,7 +79,7 @@ export default function App() {
       setToasts((prev) => [...prev.slice(-3), { id, type, title, description }]);
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 4800);
+      }, 4200);
     },
     []
   );
@@ -60,14 +88,55 @@ export default function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  // Mutator terpusat agar state + cache SWR lokal selalu sinkron instan
+  const updateDatasetOptimistic = useCallback((updater: (prev: AppDataset) => AppDataset) => {
+    setDataset((prev) => {
+      const next = updater(prev);
+      api.writeCachedDataset(next);
+      return next;
+    });
+  }, []);
+
+  // Terapkan favicon dinamis WAJIB memakai logo yang diunggah admin
+  useEffect(() => {
+    applyDynamicFavicon(dataset.config.logoUrl);
+  }, [dataset.config.logoUrl]);
+
+  // Bersihkan timer antrean saat unmount
+  useEffect(() => {
+    return () => {
+      if (flushTimerRef.current) window.clearTimeout(flushTimerRef.current);
+      savedClearTimersRef.current.forEach((t) => window.clearTimeout(t));
+      savedClearTimersRef.current.clear();
+    };
+  }, []);
+
   const loadData = useCallback(
-    async (isManualRefresh = false) => {
-      if (isManualRefresh) setRefreshing(true);
-      else setLoading(true);
+    async (options: { isManualRefresh?: boolean; silent?: boolean } = {}) => {
+      const { isManualRefresh = false, silent = false } = options;
+      if (isManualRefresh) {
+        setRefreshing(true);
+      } else if (!silent) {
+        setLoading(true);
+      } else {
+        setRefreshing(true);
+      }
 
       try {
         const res = await api.fetchInitialData();
-        setDataset(res.dataset);
+        // Jangan timpa baris yang sedang dalam antrean simpan latar belakang
+        setDataset((prev) => {
+          if (pendingPatchesRef.current.size === 0) {
+            return res.dataset;
+          }
+          const prevMap = new Map(prev.transaksi.map((t) => [t.txId, t]));
+          const mergedTx = res.dataset.transaksi.map((tx) =>
+            pendingPatchesRef.current.has(tx.txId) ? prevMap.get(tx.txId) ?? tx : tx
+          );
+          const merged = { ...res.dataset, transaksi: mergedTx };
+          api.writeCachedDataset(merged);
+          return merged;
+        });
         setDataSource(res.source);
 
         if (isManualRefresh) {
@@ -80,11 +149,13 @@ export default function App() {
           );
         }
       } catch (err) {
-        pushToast(
-          'error',
-          'Gagal memuat data dari server',
-          err instanceof Error ? err.message : 'Periksa kembali URL Web App Apps Script.'
-        );
+        if (!silent || isManualRefresh) {
+          pushToast(
+            'error',
+            'Gagal menyinkronkan data dari server',
+            err instanceof Error ? err.message : 'Periksa kembali URL Web App Apps Script.'
+          );
+        }
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -93,11 +164,12 @@ export default function App() {
     [pushToast]
   );
 
+  // Sinkronisasi di latar belakang saat aplikasi dibuka (tanpa menghalangi tampilan)
   useEffect(() => {
-    void loadData(false);
-  }, [loadData]);
+    void loadData({ silent: Boolean(initialHydration) });
+  }, [loadData, initialHydration]);
 
-  // Halaman Publik HANYA menampilkan & menghitung transaksi yang SUDAH DIVERIFIKASI (kategori sudah dipilih admin)
+  // Halaman Publik HANYA menampilkan & menghitung transaksi yang SUDAH DIVERIFIKASI
   const verifiedTransaksiList = useMemo(
     () => dataset.transaksi.filter((tx) => isTransactionVerified(tx)),
     [dataset.transaksi]
@@ -108,7 +180,11 @@ export default function App() {
     [dataset.transaksi.length, verifiedTransaksiList.length]
   );
 
-  // Periode tersedia untuk Admin (semua transaksi) vs Publik (hanya transaksi terverifikasi + kebutuhan)
+  const existingTxIdSet = useMemo(
+    () => new Set(dataset.transaksi.map((t) => t.txId)),
+    [dataset.transaksi]
+  );
+
   const availablePeriodesAdmin = useMemo(() => {
     const set = new Set<string>([currentPeriode]);
     dataset.kebutuhanKafalah.forEach((k) => k.periode && set.add(k.periode));
@@ -148,7 +224,11 @@ export default function App() {
     setRole('public');
     setAdminCode('');
     setPublicTab('dashboard');
-    pushToast('info', 'Kembali ke Mode Publik', 'Hanya menampilkan data transaksi yang telah diverifikasi.');
+    pushToast(
+      'info',
+      'Kembali ke Mode Publik',
+      'Hanya menampilkan data transaksi yang telah diverifikasi.'
+    );
   };
 
   const openVerificationQueue = () => {
@@ -156,7 +236,237 @@ export default function App() {
     setAdminTab('kelola-transaksi');
   };
 
-  // === HANDLER AKSI ADMIN ===
+  // === FLUSH ANTREAN VERIFIKASI LATAR BELAKANG ===
+  const flushPendingPatches = useCallback(async () => {
+    if (flushingRef.current) return;
+    if (pendingPatchesRef.current.size === 0) return;
+
+    flushingRef.current = true;
+    const batchEntries = Array.from(pendingPatchesRef.current.entries());
+    pendingPatchesRef.current.clear();
+
+    const updates: TransaksiPatchItem[] = [];
+    for (const [txId, patch] of batchEntries) {
+      lastAttemptedPatchesRef.current.set(txId, patch);
+      updates.push(patch);
+    }
+
+    try {
+      await api.batchUpdateTransaksi({
+        adminCode: adminCodeRef.current,
+        updates,
+      });
+
+      const completedIds = updates
+        .map((u) => u.txId)
+        .filter((txId) => !pendingPatchesRef.current.has(txId));
+
+      if (completedIds.length > 0) {
+        setRowSaveStatuses((prev) => {
+          const next = { ...prev };
+          completedIds.forEach((txId) => {
+            next[txId] = 'saved';
+          });
+          return next;
+        });
+
+        // Hilangkan ikon centang otomatis setelah 2.5 detik
+        completedIds.forEach((txId) => {
+          const prevTimer = savedClearTimersRef.current.get(txId);
+          if (prevTimer) window.clearTimeout(prevTimer);
+          const timerId = window.setTimeout(() => {
+            savedClearTimersRef.current.delete(txId);
+            setRowSaveStatuses((prev) => {
+              if (prev[txId] !== 'saved') return prev;
+              const next = { ...prev };
+              delete next[txId];
+              return next;
+            });
+          }, 2500);
+          savedClearTimersRef.current.set(txId, timerId);
+        });
+      }
+    } catch (err) {
+      setRowSaveStatuses((prev) => {
+        const next = { ...prev };
+        updates.forEach((u) => {
+          if (!pendingPatchesRef.current.has(u.txId)) {
+            next[u.txId] = 'error';
+          }
+        });
+        return next;
+      });
+      pushToast(
+        'error',
+        'Gagal menyimpan perubahan ke server',
+        err instanceof Error
+          ? err.message
+          : 'Klik tombol Ulangi pada baris transaksi untuk menyimpan kembali.'
+      );
+    } finally {
+      flushingRef.current = false;
+      if (pendingPatchesRef.current.size > 0) {
+        if (flushTimerRef.current) window.clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = window.setTimeout(() => {
+          flushTimerRef.current = null;
+          void flushPendingPatches();
+        }, 120);
+      }
+    }
+  }, [pushToast]);
+
+  const scheduleFlush = useCallback(
+    (delayMs = 350) => {
+      if (flushTimerRef.current) window.clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = window.setTimeout(() => {
+        flushTimerRef.current = null;
+        void flushPendingPatches();
+      }, delayMs);
+    },
+    [flushPendingPatches]
+  );
+
+  // Optimistic 0ms + antrekan simpan ke background (tidak pernah memblokir kerja admin)
+  const handleQueueRowPatch = useCallback(
+    (
+      txId: string,
+      patch: { kategori?: string; sumberDana?: string; keterangan?: string }
+    ) => {
+      // 1. Update UI + cache lokal seketika (0ms)
+      updateDatasetOptimistic((prev) => ({
+        ...prev,
+        transaksi: prev.transaksi.map((tx) => {
+          if (tx.txId !== txId) return tx;
+          const nextKategori =
+            patch.kategori !== undefined ? patch.kategori.trim() : tx.kategori;
+          const nextSumber =
+            tx.tipe === 'CR'
+              ? patch.sumberDana !== undefined
+                ? patch.sumberDana.trim()
+                : tx.sumberDana
+              : '';
+          const nextKeterangan =
+            patch.keterangan !== undefined ? patch.keterangan.trim() : tx.keterangan;
+          const computedStatus: StatusKlasifikasi =
+            nextKategori !== '' ? 'Sudah Diverifikasi' : 'Belum Diverifikasi';
+
+          return {
+            ...tx,
+            kategori: nextKategori,
+            sumberDana: nextSumber,
+            keterangan: nextKeterangan,
+            statusKlasifikasi: computedStatus,
+          };
+        }),
+      }));
+
+      // 2. Gabungkan patch ke antrean background
+      const existing = pendingPatchesRef.current.get(txId) ?? { txId };
+      pendingPatchesRef.current.set(txId, {
+        ...existing,
+        ...patch,
+      });
+
+      // 3. Tampilkan ikon loading kecil di baris terkait
+      const existingClearTimer = savedClearTimersRef.current.get(txId);
+      if (existingClearTimer) {
+        window.clearTimeout(existingClearTimer);
+        savedClearTimersRef.current.delete(txId);
+      }
+      setRowSaveStatuses((prev) => ({
+        ...prev,
+        [txId]: 'saving',
+      }));
+
+      // 4. Jadwalkan batch flush (otomatis menggabungkan klik cepat dari banyak baris)
+      scheduleFlush(350);
+    },
+    [scheduleFlush, updateDatasetOptimistic]
+  );
+
+  const handleRetryRowPatch = useCallback(
+    (txId: string) => {
+      const last = lastAttemptedPatchesRef.current.get(txId);
+      if (!last) return;
+      pendingPatchesRef.current.set(txId, last);
+      setRowSaveStatuses((prev) => ({ ...prev, [txId]: 'saving' }));
+      scheduleFlush(50);
+    },
+    [scheduleFlush]
+  );
+
+  const handleBulkUpdateKlasifikasi = useCallback(
+    (params: {
+      txIds: string[];
+      kategori?: string;
+      sumberDana?: string;
+      keterangan?: string;
+    }) => {
+      if (params.txIds.length === 0) return;
+      const targetSet = new Set(params.txIds);
+
+      updateDatasetOptimistic((prev) => ({
+        ...prev,
+        transaksi: prev.transaksi.map((tx) => {
+          if (!targetSet.has(tx.txId)) return tx;
+          const nextKategori =
+            params.kategori !== undefined ? params.kategori.trim() : tx.kategori;
+          const nextSumber =
+            tx.tipe === 'CR'
+              ? params.sumberDana !== undefined
+                ? params.sumberDana.trim()
+                : tx.sumberDana
+              : '';
+          const nextKeterangan =
+            params.keterangan !== undefined ? params.keterangan.trim() : tx.keterangan;
+          const computedStatus: StatusKlasifikasi =
+            nextKategori !== '' ? 'Sudah Diverifikasi' : 'Belum Diverifikasi';
+
+          return {
+            ...tx,
+            kategori: nextKategori,
+            sumberDana: nextSumber,
+            keterangan: nextKeterangan,
+            statusKlasifikasi: computedStatus,
+          };
+        }),
+      }));
+
+      params.txIds.forEach((txId) => {
+        const existing = pendingPatchesRef.current.get(txId) ?? { txId };
+        const merged: TransaksiPatchItem = { ...existing };
+        if (params.kategori !== undefined) merged.kategori = params.kategori;
+        if (params.sumberDana !== undefined) merged.sumberDana = params.sumberDana;
+        if (params.keterangan !== undefined) merged.keterangan = params.keterangan;
+        pendingPatchesRef.current.set(txId, merged);
+
+        const prevTimer = savedClearTimersRef.current.get(txId);
+        if (prevTimer) {
+          window.clearTimeout(prevTimer);
+          savedClearTimersRef.current.delete(txId);
+        }
+      });
+
+      setRowSaveStatuses((prev) => {
+        const next = { ...prev };
+        params.txIds.forEach((txId) => {
+          next[txId] = 'saving';
+        });
+        return next;
+      });
+
+      scheduleFlush(100);
+    },
+    [scheduleFlush, updateDatasetOptimistic]
+  );
+
+  // === HANDLER AKSI ADMIN LAINNYA (OPTIMISTIK, TANPA RELOAD PENUH) ===
+
+  const handleCheckDuplicates = useCallback(
+    (transactions: ParsedBsiTransaction[]) =>
+      api.previewCheckDuplicates(transactions, existingTxIdSet),
+    [existingTxIdSet]
+  );
 
   const handleImportBatch = async (params: {
     transactions: ParsedBsiTransaction[];
@@ -169,45 +479,42 @@ export default function App() {
       adminCode,
       ...params,
     });
-    await loadData(false);
+
+    if (Array.isArray(res.insertedTransactions) && res.insertedTransactions.length > 0) {
+      updateDatasetOptimistic((prev) => {
+        const existingIds = new Set(prev.transaksi.map((t) => t.txId));
+        const fresh = res.insertedTransactions!.filter((t) => !existingIds.has(t.txId));
+        return {
+          ...prev,
+          transaksi: [...fresh, ...prev.transaksi],
+          logUploadPdf: res.logEntry
+            ? [res.logEntry, ...prev.logUploadPdf]
+            : prev.logUploadPdf,
+        };
+      });
+    } else if (res.logEntry) {
+      updateDatasetOptimistic((prev) => ({
+        ...prev,
+        logUploadPdf: [res.logEntry, ...prev.logUploadPdf],
+      }));
+      // Sinkronkan diam-diam di background bila backend lama tidak mengembalikan insertedTransactions
+      if (res.transaksiBaru > 0) {
+        void loadData({ silent: true });
+      }
+    }
+
     pushToast('success', 'Import Mutasi PDF Selesai', res.message);
     return res;
-  };
-
-  const handleUpdateKlasifikasi = async (params: {
-    txId?: string;
-    txIds?: string[];
-    kategori?: string;
-    sumberDana?: string;
-  }) => {
-    try {
-      const res = await api.updateTransaksiKlasifikasi({
-        adminCode,
-        ...params,
-      });
-      await loadData(false);
-      const isNowVerified = Boolean((params.kategori || '').trim() !== '');
-      pushToast(
-        'success',
-        isNowVerified ? 'Transaksi diverifikasi' : 'Klasifikasi diperbarui',
-        isNowVerified
-          ? 'Data kini tampil di halaman Publik.'
-          : res.message
-      );
-    } catch (err) {
-      pushToast(
-        'error',
-        'Gagal memperbarui verifikasi',
-        err instanceof Error ? err.message : undefined
-      );
-      throw err;
-    }
   };
 
   const handleDeleteTransaksi = async (txId: string) => {
     try {
       const res = await api.deleteTransaksi(adminCode, txId);
-      await loadData(false);
+      pendingPatchesRef.current.delete(txId);
+      updateDatasetOptimistic((prev) => ({
+        ...prev,
+        transaksi: prev.transaksi.filter((t) => t.txId !== txId),
+      }));
       pushToast('success', 'Transaksi dihapus', res.message);
     } catch (err) {
       pushToast(
@@ -219,20 +526,23 @@ export default function App() {
     }
   };
 
-  const handleSaveKebutuhan = async (payload: {
-    idKebutuhan?: string;
-    periode: string;
-    jumlahDai: number;
-    nominalPerDai: number;
-    totalKebutuhan: number;
-    catatan: string;
-  }) => {
+  const handleSaveKebutuhan = async (payload: api.SaveKebutuhanPayload) => {
     try {
       const res = await api.saveKebutuhanKafalah({
         adminCode,
         ...payload,
       });
-      await loadData(false);
+      updateDatasetOptimistic((prev) => {
+        const idx = prev.kebutuhanKafalah.findIndex(
+          (k) =>
+            k.idKebutuhan === res.item.idKebutuhan || k.periode === res.item.periode
+        );
+        const list = [...prev.kebutuhanKafalah];
+        if (idx >= 0) list[idx] = res.item;
+        else list.unshift(res.item);
+        list.sort((a, b) => b.periode.localeCompare(a.periode));
+        return { ...prev, kebutuhanKafalah: list };
+      });
       setSelectedPeriode(payload.periode);
       pushToast('success', 'Kebutuhan kafalah tersimpan', res.message);
     } catch (err) {
@@ -248,7 +558,12 @@ export default function App() {
   const handleDeleteKebutuhan = async (idKebutuhan: string) => {
     try {
       const res = await api.deleteKebutuhanKafalah(adminCode, idKebutuhan);
-      await loadData(false);
+      updateDatasetOptimistic((prev) => ({
+        ...prev,
+        kebutuhanKafalah: prev.kebutuhanKafalah.filter(
+          (k) => k.idKebutuhan !== idKebutuhan
+        ),
+      }));
       pushToast('success', 'Kebutuhan kafalah dihapus', res.message);
     } catch (err) {
       pushToast(
@@ -263,7 +578,7 @@ export default function App() {
   const handleSaveGasUrlAndSync = async (url: string) => {
     api.saveGasUrl(url);
     setGasUrl(url);
-    await loadData(true);
+    await loadData({ isManualRefresh: true });
   };
 
   const handleSaveAppConfig = async (params: {
@@ -276,7 +591,7 @@ export default function App() {
         adminCode,
         ...params,
       });
-      setDataset((prev) => ({ ...prev, config: res.config }));
+      updateDatasetOptimistic((prev) => ({ ...prev, config: res.config }));
       pushToast('success', 'Pengaturan tersimpan', res.message);
     } catch (err) {
       pushToast(
@@ -300,7 +615,14 @@ export default function App() {
         driveFolderId: dataset.config.driveFolderId,
         ...params,
       });
-      setDataset((prev) => ({
+
+      if (params.resetToDefault) {
+        setCachedLogoDataUrl('');
+      } else if (params.base64Data) {
+        setCachedLogoDataUrl(params.base64Data);
+      }
+
+      updateDatasetOptimistic((prev) => ({
         ...prev,
         config: {
           ...prev.config,
@@ -308,7 +630,12 @@ export default function App() {
           logoDriveId: res.logoDriveId,
         },
       }));
-      pushToast('success', 'Logo aplikasi diperbarui', res.message);
+      applyDynamicFavicon(res.logoUrl || params.base64Data || '');
+      pushToast(
+        'success',
+        'Logo & Favicon diperbarui',
+        `${res.message} Favicon browser langsung diperbarui otomatis.`
+      );
     } catch (err) {
       pushToast(
         'error',
@@ -347,7 +674,26 @@ export default function App() {
         adminCode,
         ...params,
       });
-      await loadData(false);
+      updateDatasetOptimistic((prev) => {
+        if (params.mode === 'delete' && params.idKategori) {
+          return {
+            ...prev,
+            masterKategori: prev.masterKategori.filter(
+              (k) => k.idKategori !== params.idKategori
+            ),
+          };
+        }
+        if (res.item) {
+          const idx = prev.masterKategori.findIndex(
+            (k) => k.idKategori === res.item!.idKategori
+          );
+          const list = [...prev.masterKategori];
+          if (idx >= 0) list[idx] = res.item;
+          else list.push(res.item);
+          return { ...prev, masterKategori: list };
+        }
+        return prev;
+      });
       pushToast('success', 'Master kategori diperbarui', res.message);
     } catch (err) {
       pushToast(
@@ -371,7 +717,26 @@ export default function App() {
         adminCode,
         ...params,
       });
-      await loadData(false);
+      updateDatasetOptimistic((prev) => {
+        if (params.mode === 'delete' && params.idSumber) {
+          return {
+            ...prev,
+            masterSumberDana: prev.masterSumberDana.filter(
+              (s) => s.idSumber !== params.idSumber
+            ),
+          };
+        }
+        if (res.item) {
+          const idx = prev.masterSumberDana.findIndex(
+            (s) => s.idSumber === res.item!.idSumber
+          );
+          const list = [...prev.masterSumberDana];
+          if (idx >= 0) list[idx] = res.item;
+          else list.push(res.item);
+          return { ...prev, masterSumberDana: list };
+        }
+        return prev;
+      });
       pushToast('success', 'Master sumber dana diperbarui', res.message);
     } catch (err) {
       pushToast(
@@ -385,12 +750,14 @@ export default function App() {
 
   const publicNavItems: Array<{ key: PublicTab; label: string }> = [
     { key: 'dashboard', label: 'Dashboard' },
+    { key: 'rekap-kafalah', label: 'Rekap Kafalah' },
     { key: 'transaksi', label: 'Mutasi Transaksi' },
     { key: 'kebutuhan', label: 'Kebutuhan Kafalah' },
   ];
 
   const adminNavItems: Array<{ key: AdminTab; label: string }> = [
     { key: 'dashboard', label: 'Dashboard Admin' },
+    { key: 'rekap-kafalah', label: 'Rekap Kafalah' },
     { key: 'import-pdf', label: 'Import PDF' },
     {
       key: 'kelola-transaksi',
@@ -399,7 +766,7 @@ export default function App() {
           ? `Verifikasi (${unverifiedTotalCount})`
           : 'Verifikasi',
     },
-    { key: 'kebutuhan', label: 'Kebutuhan Kafalah' },
+    { key: 'kebutuhan', label: 'Kebutuhan' },
     { key: 'pengaturan', label: 'Pengaturan' },
   ];
 
@@ -407,7 +774,7 @@ export default function App() {
     <div className="min-h-screen flex flex-col overflow-x-clip">
       {/* Header Tunggal Frosted Glass (Anti-Overlap Mobile & Desktop) */}
       <header className="sticky top-0 z-40 glass-header">
-        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-3 sm:gap-6">
+        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-3 sm:gap-5">
           {/* Zona 1: Brand & Logo Interaktif */}
           <button
             type="button"
@@ -424,7 +791,7 @@ export default function App() {
               alt={dataset.config.namaLembaga}
               sizeClass="w-9 h-9 sm:w-10 sm:h-10"
             />
-            <span className="text-xs sm:text-base font-bold tracking-tight text-slate-900 group-hover:text-emerald-800 transition-colors truncate max-w-[155px] sm:max-w-[240px] lg:max-w-none">
+            <span className="text-xs sm:text-base font-bold tracking-tight text-slate-900 group-hover:text-emerald-800 transition-colors truncate max-w-[155px] sm:max-w-[220px] xl:max-w-none">
               {dataset.config.namaLembaga}
             </span>
           </button>
@@ -432,7 +799,7 @@ export default function App() {
           {/* Zona 2: Navigasi Desktop */}
           <nav
             aria-label="Navigasi utama"
-            className="hidden lg:flex items-center gap-6 text-sm font-semibold"
+            className="hidden lg:flex items-center gap-5 text-sm font-semibold"
           >
             {role === 'public'
               ? publicNavItems.map((item) => {
@@ -479,19 +846,27 @@ export default function App() {
           {/* Zona 3: Status Role & Aksi Keluar */}
           <div className="flex items-center gap-2 shrink-0">
             {role === 'public' ? (
-              <span className="text-[11px] sm:text-xs font-semibold text-slate-500 whitespace-nowrap">
-                <span className="sm:hidden">Mode Publik</span>
-                <span className="hidden sm:inline">Mode Publik (Lihat Saja)</span>
-              </span>
+              <div className="flex items-center gap-1.5">
+                {refreshing && (
+                  <RefreshCw
+                    aria-label="Menyinkronkan data di latar belakang"
+                    className="w-3.5 h-3.5 text-emerald-700 animate-spin"
+                  />
+                )}
+                <span className="text-[11px] sm:text-xs font-semibold text-slate-500 whitespace-nowrap">
+                  <span className="sm:hidden">Mode Publik</span>
+                  <span className="hidden sm:inline">Mode Publik (Lihat Saja)</span>
+                </span>
+              </div>
             ) : (
               <div className="flex items-center gap-1.5 sm:gap-2.5">
-                <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 whitespace-nowrap">
+                <span className="hidden xl:inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 whitespace-nowrap">
                   <Shield className="w-3.5 h-3.5" />
                   Mode Admin
                 </span>
                 <button
                   type="button"
-                  onClick={() => void loadData(true)}
+                  onClick={() => void loadData({ isManualRefresh: true })}
                   disabled={refreshing}
                   aria-label="Muat ulang data"
                   className="p-2 rounded-xl text-slate-600 hover:text-emerald-700 hover:bg-emerald-50/70 transition-colors cursor-pointer"
@@ -578,6 +953,14 @@ export default function App() {
               />
             )}
 
+            {publicTab === 'rekap-kafalah' && (
+              <KafalahRecapView
+                isAdmin={false}
+                kebutuhanList={dataset.kebutuhanKafalah}
+                transaksiList={verifiedTransaksiList}
+              />
+            )}
+
             {publicTab === 'transaksi' && (
               <PublicTransactionsView
                 transaksiList={verifiedTransaksiList}
@@ -615,11 +998,19 @@ export default function App() {
               />
             )}
 
+            {adminTab === 'rekap-kafalah' && (
+              <KafalahRecapView
+                isAdmin={true}
+                kebutuhanList={dataset.kebutuhanKafalah}
+                transaksiList={dataset.transaksi}
+              />
+            )}
+
             {adminTab === 'import-pdf' && (
               <AdminImportPdfView
                 config={dataset.config}
                 logUploadList={dataset.logUploadPdf}
-                onCheckDuplicates={api.previewCheckDuplicates}
+                onCheckDuplicates={handleCheckDuplicates}
                 onImportBatch={handleImportBatch}
                 onGoToVerifyUnverified={openVerificationQueue}
               />
@@ -633,7 +1024,10 @@ export default function App() {
                 initialStatusFilter={adminTxInitialFilter}
                 masterKategori={dataset.masterKategori}
                 masterSumberDana={dataset.masterSumberDana}
-                onUpdateKlasifikasi={handleUpdateKlasifikasi}
+                rowSaveStatuses={rowSaveStatuses}
+                onQueueRowPatch={handleQueueRowPatch}
+                onRetryRowPatch={handleRetryRowPatch}
+                onBulkUpdateKlasifikasi={handleBulkUpdateKlasifikasi}
                 onDeleteTransaksi={handleDeleteTransaksi}
               />
             )}
@@ -668,7 +1062,7 @@ export default function App() {
       </main>
 
       {/* Footer Minimalis Bersih */}
-      <footer className="border-t border-slate-200/70 bg-white/50 backdrop-blur-sm">
+      <footer className="border-t border-slate-200/70 bg-white/75">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5 flex flex-col sm:flex-row items-center justify-between gap-1.5 text-xs text-slate-500 text-center sm:text-left">
           <p>
             Sistem Manajemen Kafalah Dai &amp; Mutasi Rekening · {dataset.config.namaLembaga}

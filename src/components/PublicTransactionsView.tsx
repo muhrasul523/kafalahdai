@@ -1,5 +1,11 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowUpDown, RotateCcw, Search } from 'lucide-react';
+import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import {
+  ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
+  RotateCcw,
+  Search,
+} from 'lucide-react';
 import type {
   MasterKategori,
   MasterSumberDana,
@@ -22,6 +28,8 @@ type TxSortKey =
   | 'sumber-asc'
   | 'kategori-asc';
 
+const PAGE_SIZE = 40;
+
 interface PublicTransactionsViewProps {
   transaksiList: MutasiTransaksi[];
   availablePeriodes: string[];
@@ -43,7 +51,15 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
   const [kategoriFilter, setKategoriFilter] = useState<string>('');
   const [sumberFilter, setSumberFilter] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const deferredSearch = useDeferredValue(searchQuery);
   const [sortBy, setSortBy] = useState<TxSortKey>('date-desc');
+
+  const [page, setPage] = useState<number>(1);
+  const [showAllRows, setShowAllRows] = useState<boolean>(false);
+
+  useEffect(() => {
+    setPage(1);
+  }, [periodeFilter, tipeFilter, kategoriFilter, sumberFilter, deferredSearch, sortBy]);
 
   const categoryColorMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -51,8 +67,16 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
     return map;
   }, [masterKategori]);
 
+  const allSumberOptions = useMemo(() => {
+    const set = new Set<string>(masterSumberDana.map((s) => s.namaSumber));
+    transaksiList.forEach((tx) => {
+      if (tx.sumberDana.trim()) set.add(tx.sumberDana.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+  }, [masterSumberDana, transaksiList]);
+
   const filteredList = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     const filtered = transaksiList.filter((tx) => {
       if (periodeFilter && tx.periode !== periodeFilter) return false;
       if (tipeFilter !== 'ALL' && tx.tipe !== tipeFilter) return false;
@@ -73,6 +97,7 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
       if (q) {
         const hay = [
           tx.deskripsi,
+          tx.keterangan,
           tx.ftNumber,
           tx.kategori,
           tx.sumberDana,
@@ -109,9 +134,20 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
     tipeFilter,
     kategoriFilter,
     sumberFilter,
-    searchQuery,
+    deferredSearch,
     sortBy,
   ]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredList.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+
+  const visibleList = useMemo(() => {
+    if (showAllRows || filteredList.length <= PAGE_SIZE) {
+      return filteredList;
+    }
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredList.slice(start, start + PAGE_SIZE);
+  }, [filteredList, showAllRows, safePage]);
 
   const totals = useMemo(() => {
     let cr = 0;
@@ -130,6 +166,7 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
     setSumberFilter('');
     setSearchQuery('');
     setSortBy('date-desc');
+    setPage(1);
   };
 
   return (
@@ -142,7 +179,7 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
               Daftar Mutasi Transaksi Rekening
             </h1>
             <p className="text-xs text-slate-500 mt-1">
-              Tampilan publik (hanya lihat) · Menampilkan{' '}
+              Tampilan publik terverifikasi · Menampilkan{' '}
               <span className="font-semibold text-slate-700 tabular-nums">
                 {formatNumberId(filteredList.length)}
               </span>{' '}
@@ -174,7 +211,7 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari deskripsi, FT Number, kategori..."
+              placeholder="Cari uraian, keterangan, FT Number, kategori..."
               className="w-full min-w-0 pl-10 pr-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
             />
           </div>
@@ -201,7 +238,6 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
             className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
           >
             <option value="">Semua Kategori</option>
-            <option value="__UNSET__">Belum Dikategorikan</option>
             {masterKategori.map((k) => (
               <option key={k.idKategori} value={k.namaKategori}>
                 {k.namaKategori}
@@ -217,9 +253,9 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
           >
             <option value="">Semua Sumber Dana</option>
             <option value="__UNSET__">Belum Ditandai Sumber</option>
-            {masterSumberDana.map((s) => (
-              <option key={s.idSumber} value={s.namaSumber}>
-                {s.namaSumber}
+            {allSumberOptions.map((nama) => (
+              <option key={nama} value={nama}>
+                {nama}
               </option>
             ))}
           </select>
@@ -306,9 +342,9 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-200/80 bg-slate-50/70 text-[11px] font-semibold text-slate-500">
+                  <tr className="border-b border-slate-200/80 bg-slate-50/80 text-[11px] font-semibold text-slate-500">
                     <th className="py-3.5 px-5">Tanggal &amp; Jam</th>
-                    <th className="py-3.5 px-4">Uraian &amp; Referensi</th>
+                    <th className="py-3.5 px-4">Uraian &amp; Keterangan</th>
                     <th className="py-3.5 px-4">Kategori &amp; Sumber Dana</th>
                     <th className="py-3.5 px-4 text-right">Tipe</th>
                     <th className="py-3.5 px-4 text-right">Nominal</th>
@@ -316,7 +352,7 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/60 text-sm">
-                  {filteredList.map((tx) => {
+                  {visibleList.map((tx) => {
                     const colorKey = categoryColorMap.get(tx.kategori) || 'slate';
                     const badgeStyle = getBadgeColorStyle(colorKey);
                     return (
@@ -336,6 +372,11 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
                           <p className="text-slate-800 font-medium leading-snug break-words">
                             {tx.deskripsi}
                           </p>
+                          {tx.keterangan && (
+                            <p className="text-xs text-emerald-800 bg-emerald-50/70 inline-block px-2 py-0.5 rounded-md mt-1 break-words">
+                              Ket: {tx.keterangan}
+                            </p>
+                          )}
                           <p className="text-xs text-slate-400 font-mono-tabular mt-1">
                             {tx.ftNumber ? tx.ftNumber : 'Non-FT / Otomatis Bank'}
                           </p>
@@ -388,7 +429,7 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
 
             {/* Mobile Card List (Anti-Overlap) */}
             <div className="md:hidden divide-y divide-slate-200/70">
-              {filteredList.map((tx) => {
+              {visibleList.map((tx) => {
                 const colorKey = categoryColorMap.get(tx.kategori) || 'slate';
                 const badgeStyle = getBadgeColorStyle(colorKey);
                 return (
@@ -415,6 +456,12 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
                       {tx.deskripsi}
                     </p>
 
+                    {tx.keterangan && (
+                      <p className="text-xs text-emerald-800 bg-emerald-50/80 px-2.5 py-1 rounded-lg break-words">
+                        Ket: {tx.keterangan}
+                      </p>
+                    )}
+
                     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-slate-500 pt-1">
                       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
                         <span className={`font-semibold ${badgeStyle.textClass}`}>
@@ -435,6 +482,74 @@ export const PublicTransactionsView: React.FC<PublicTransactionsViewProps> = ({
                 );
               })}
             </div>
+
+            {/* Pagination Ringan */}
+            {filteredList.length > PAGE_SIZE && (
+              <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200/70 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="text-slate-600 tabular-nums">
+                  {showAllRows ? (
+                    <>
+                      Menampilkan semua{' '}
+                      <strong className="text-slate-900">
+                        {formatNumberId(filteredList.length)}
+                      </strong>{' '}
+                      transaksi
+                    </>
+                  ) : (
+                    <>
+                      Menampilkan{' '}
+                      <strong className="text-slate-900">
+                        {formatNumberId((safePage - 1) * PAGE_SIZE + 1)}–
+                        {formatNumberId(Math.min(safePage * PAGE_SIZE, filteredList.length))}
+                      </strong>{' '}
+                      dari{' '}
+                      <strong className="text-slate-900">
+                        {formatNumberId(filteredList.length)}
+                      </strong>
+                    </>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAllRows((prev) => !prev);
+                      setPage(1);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 font-semibold hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+                  >
+                    {showAllRows ? `${PAGE_SIZE}/halaman` : 'Semua'}
+                  </button>
+
+                  {!showAllRows && (
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={safePage <= 1}
+                        onClick={() => setPage((p) => Math.max(1, p - 1))}
+                        aria-label="Halaman sebelumnya"
+                        className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <span className="px-2 font-mono-tabular font-semibold text-slate-700">
+                        {safePage} / {totalPages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                        aria-label="Halaman berikutnya"
+                        className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </>
         )}
       </section>

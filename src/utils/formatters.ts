@@ -1,4 +1,4 @@
-import type { TxType } from '../types/kafalah';
+import type { KebutuhanKafalah, TxType } from '../types/kafalah';
 
 const MONTHS_ID = [
   'Januari',
@@ -30,19 +30,40 @@ const MONTHS_SHORT_ID = [
   'Des',
 ];
 
+const RUPIAH_FORMATTER = new Intl.NumberFormat('id-ID', {
+  style: 'currency',
+  currency: 'IDR',
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 0,
+});
+
+const RUPIAH_DECIMAL_FORMATTER = new Intl.NumberFormat('id-ID', {
+  style: 'currency',
+  currency: 'IDR',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+const NUMBER_ID_FORMATTER = new Intl.NumberFormat('id-ID');
+
+const TIMESTAMP_ID_FORMATTER = new Intl.DateTimeFormat('id-ID', {
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
 export function formatRupiah(amount: number, showDecimals = false): string {
   const safeVal = Number.isFinite(amount) ? amount : 0;
-  return new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    minimumFractionDigits: showDecimals ? 2 : 0,
-    maximumFractionDigits: showDecimals ? 2 : 0,
-  }).format(safeVal);
+  return showDecimals
+    ? RUPIAH_DECIMAL_FORMATTER.format(safeVal)
+    : RUPIAH_FORMATTER.format(safeVal);
 }
 
 export function formatNumberId(value: number): string {
   const safeVal = Number.isFinite(value) ? value : 0;
-  return new Intl.NumberFormat('id-ID').format(safeVal);
+  return NUMBER_ID_FORMATTER.format(safeVal);
 }
 
 export function formatPeriodeLabel(periode: string): string {
@@ -53,6 +74,41 @@ export function formatPeriodeLabel(periode: string): string {
   const monthIdx = parseInt(match[2], 10) - 1;
   if (monthIdx < 0 || monthIdx > 11) return periode;
   return `${MONTHS_ID[monthIdx]} ${year}`;
+}
+
+export function formatPeriodeShort(periode: string): string {
+  if (!periode) return 'Semua';
+  const match = periode.match(/^(\d{4})-(\d{2})$/);
+  if (!match) return periode;
+  const year = match[1];
+  const monthIdx = parseInt(match[2], 10) - 1;
+  if (monthIdx < 0 || monthIdx > 11) return periode;
+  return `${MONTHS_SHORT_ID[monthIdx]} ${year}`;
+}
+
+/**
+ * Menggeser periode YYYY-MM sebanyak `deltaMonths` bulan.
+ * Contoh: shiftPeriode('2026-10', 1) => '2026-11'
+ *         shiftPeriode('2026-12', 1) => '2027-01'
+ *         shiftPeriode('2027-01', -1) => '2026-12'
+ */
+export function shiftPeriode(periode: string, deltaMonths: number): string {
+  const match = periode.match(/^(\d{4})-(\d{2})$/);
+  if (!match) return periode;
+  const year = parseInt(match[1], 10);
+  const month = parseInt(match[2], 10);
+  const totalMonths = year * 12 + (month - 1) + deltaMonths;
+  const targetYear = Math.floor(totalMonths / 12);
+  const targetMonth = ((totalMonths % 12) + 12) % 12;
+  return `${String(targetYear).padStart(4, '0')}-${String(targetMonth + 1).padStart(2, '0')}`;
+}
+
+export function getNextPeriode(periode: string): string {
+  return shiftPeriode(periode, 1);
+}
+
+export function getPrevPeriode(periode: string): string {
+  return shiftPeriode(periode, -1);
 }
 
 export function formatTanggalDisplay(tanggal: string): string {
@@ -70,13 +126,7 @@ export function formatTimestampDisplay(isoStr: string): string {
   if (!isoStr) return '-';
   const date = new Date(isoStr);
   if (Number.isNaN(date.getTime())) return isoStr;
-  return new Intl.DateTimeFormat('id-ID', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date);
+  return TIMESTAMP_ID_FORMATTER.format(date);
 }
 
 export function getCurrentPeriode(): string {
@@ -184,7 +234,7 @@ export async function prepareLogoImageUpload(file: File): Promise<{
       ctx.clearRect(0, 0, targetW, targetH);
       ctx.drawImage(img, 0, 0, targetW, targetH);
       const outputMime = lowerType === 'image/jpeg' ? 'image/jpeg' : 'image/png';
-      const compressed = canvas.toDataURL(outputMime, 0.9);
+      const compressed = canvas.toDataURL(outputMime, 0.92);
       resolve({
         dataUrl: compressed,
         mimeType: outputMime,
@@ -211,4 +261,51 @@ export function isTransactionVerified(tx: {
   statusKlasifikasi?: string;
 }): boolean {
   return Boolean((tx.kategori || '').trim() !== '');
+}
+
+/**
+ * Normalisasi data KebutuhanKafalah agar kompatibel dengan data lama (sebelum 4 kategori)
+ * maupun data baru (Dai, Daiyah, Tim Lajnah, Support Lainnya — total langsung tanpa perkalian).
+ */
+export function normalizeKebutuhanItem(raw: Partial<KebutuhanKafalah>): KebutuhanKafalah {
+  const jumlahDai = Math.max(0, Number(raw.jumlahDai) || 0);
+  const jumlahDaiyah = Math.max(0, Number(raw.jumlahDaiyah) || 0);
+  const jumlahTimLajnah = Math.max(0, Number(raw.jumlahTimLajnah) || 0);
+  const jumlahSupportLainnya = Math.max(0, Number(raw.jumlahSupportLainnya) || 0);
+
+  let nominalDai = Math.max(0, Number(raw.nominalDai) || 0);
+  const nominalDaiyah = Math.max(0, Number(raw.nominalDaiyah) || 0);
+  const nominalTimLajnah = Math.max(0, Number(raw.nominalTimLajnah) || 0);
+  const nominalSupportLainnya = Math.max(0, Number(raw.nominalSupportLainnya) || 0);
+
+  const sumCategories = nominalDai + nominalDaiyah + nominalTimLajnah + nominalSupportLainnya;
+  const legacyTotal = Math.max(0, Number(raw.totalKebutuhan) || 0);
+
+  // Jika data lama belum memiliki kolom Nominal_Dai, tampilkan total lama pada pos Dai
+  if (sumCategories === 0 && legacyTotal > 0) {
+    nominalDai = legacyTotal;
+  }
+
+  const totalPenerima =
+    jumlahDai + jumlahDaiyah + jumlahTimLajnah + jumlahSupportLainnya;
+  const totalKebutuhan =
+    nominalDai + nominalDaiyah + nominalTimLajnah + nominalSupportLainnya;
+
+  return {
+    idKebutuhan: String(raw.idKebutuhan || ''),
+    periode: String(raw.periode || ''),
+    jumlahDai,
+    nominalDai,
+    jumlahDaiyah,
+    nominalDaiyah,
+    jumlahTimLajnah,
+    nominalTimLajnah,
+    jumlahSupportLainnya,
+    nominalSupportLainnya,
+    totalPenerima,
+    totalKebutuhan,
+    nominalPerDai: raw.nominalPerDai,
+    catatan: String(raw.catatan || ''),
+    updatedAt: String(raw.updatedAt || ''),
+  };
 }

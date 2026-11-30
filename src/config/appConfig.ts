@@ -19,7 +19,9 @@ export const DEFAULT_LOCAL_ADMIN_PASSCODE = '.';
 
 export const STORAGE_KEYS = {
   GAS_URL: 'kafalah_dai_gas_webapp_url',
-  LOCAL_DATASET: 'kafalah_dai_local_dataset_v1',
+  LOCAL_DATASET: 'kafalah_dai_local_dataset_v2',
+  SWR_CACHE: 'kafalah_dai_swr_cache_v2',
+  LOGO_DATAURL_CACHE: 'kafalah_dai_logo_dataurl_v1',
   LOCAL_ADMIN_CODE: 'kafalah_dai_local_admin_passcode_v1',
 } as const;
 

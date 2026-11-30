@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowRight,
@@ -32,6 +32,7 @@ import {
   getCurrentPeriode,
   isKafalahOutflowCategory,
   isTransactionVerified,
+  normalizeKebutuhanItem,
 } from '../utils/formatters';
 
 type BreakdownSortKey =
@@ -85,6 +86,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [sumberFilter, setSumberFilter] = useState<string>('');
   const [kategoriFilter, setKategoriFilter] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const deferredSearch = useDeferredValue(searchQuery);
   const [sortBy, setSortBy] = useState<BreakdownSortKey>('amount-desc');
 
   const categoryColorMap = useMemo(() => {
@@ -111,8 +113,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     setSortBy('amount-desc');
   };
 
+  const allSumberOptions = useMemo(() => {
+    const set = new Set<string>(masterSumberDana.map((s) => s.namaSumber));
+    transaksiList.forEach((tx) => {
+      if (tx.sumberDana.trim()) set.add(tx.sumberDana.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+  }, [masterSumberDana, transaksiList]);
+
   const summary = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
 
     // 1. Transaksi periode terpilih (sebelum filter verifikasi) untuk Rekap Status Verifikasi yang akurat
     const periodBaseTx = transaksiList.filter((tx) => {
@@ -200,6 +210,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       if (q) {
         const hay = [
           tx.deskripsi,
+          tx.keterangan,
           tx.ftNumber,
           tx.kategori,
           tx.sumberDana,
@@ -214,17 +225,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       return true;
     });
 
+    const normalizedKebutuhan = kebutuhanList.map((k) => normalizeKebutuhanItem(k));
     const kebutuhan = selectedPeriode
-      ? kebutuhanList.find((k) => k.periode === selectedPeriode) ?? null
+      ? normalizedKebutuhan.find((k) => k.periode === selectedPeriode) ?? null
       : null;
 
     const totalKebutuhan = selectedPeriode
       ? kebutuhan?.totalKebutuhan ?? 0
-      : kebutuhanList.reduce((acc, item) => acc + item.totalKebutuhan, 0);
+      : normalizedKebutuhan.reduce((acc, item) => acc + item.totalKebutuhan, 0);
 
-    const jumlahDai = selectedPeriode
-      ? kebutuhan?.jumlahDai ?? 0
-      : kebutuhanList[0]?.jumlahDai ?? 0;
+    const totalPenerima = selectedPeriode
+      ? kebutuhan?.totalPenerima ?? 0
+      : normalizedKebutuhan[0]?.totalPenerima ?? 0;
 
     let totalDanaMasuk = 0;
     let totalDanaKeluar = 0;
@@ -319,7 +331,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       verifProgressPct,
       globalUnverifiedCount,
       totalKebutuhan,
-      jumlahDai,
+      totalPenerima,
       totalDanaMasuk,
       totalDanaKeluar,
       realisasiKafalahKeluar,
@@ -342,7 +354,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     tipeFilter,
     sumberFilter,
     kategoriFilter,
-    searchQuery,
+    deferredSearch,
     sortBy,
   ]);
 
@@ -700,9 +712,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           >
             <option value="">Semua Sumber Dana</option>
             <option value="__UNSET__">Belum Ditandai Sumber</option>
-            {masterSumberDana.map((s) => (
-              <option key={s.idSumber} value={s.namaSumber}>
-                {s.namaSumber}
+            {allSumberOptions.map((nama) => (
+              <option key={nama} value={nama}>
+                {nama}
               </option>
             ))}
           </select>

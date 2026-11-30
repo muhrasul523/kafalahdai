@@ -1,9 +1,10 @@
 export type AppRole = 'public' | 'admin';
 
-export type PublicTab = 'dashboard' | 'transaksi' | 'kebutuhan';
+export type PublicTab = 'dashboard' | 'rekap-kafalah' | 'transaksi' | 'kebutuhan';
 
 export type AdminTab =
   | 'dashboard'
+  | 'rekap-kafalah'
   | 'import-pdf'
   | 'kelola-transaksi'
   | 'kebutuhan'
@@ -42,8 +43,17 @@ export interface KebutuhanKafalah {
   idKebutuhan: string;
   periode: string; // YYYY-MM
   jumlahDai: number;
-  nominalPerDai: number;
+  nominalDai: number;
+  jumlahDaiyah: number;
+  nominalDaiyah: number;
+  jumlahTimLajnah: number;
+  nominalTimLajnah: number;
+  jumlahSupportLainnya: number;
+  nominalSupportLainnya: number;
+  totalPenerima: number;
   totalKebutuhan: number;
+  /** Dipertahankan opsional demi kompatibilitas data lama */
+  nominalPerDai?: number;
   catatan: string;
   updatedAt: string;
 }
@@ -60,6 +70,7 @@ export interface MutasiTransaksi {
   saldo: number;
   kategori: string;
   sumberDana: string;
+  keterangan: string;
   statusKlasifikasi: StatusKlasifikasi;
   namaFileArsip: string;
   driveFileId: string;
@@ -114,6 +125,8 @@ export interface ParsedBsiTransaction {
   nominal: number;
   saldo: number;
   isDuplicate?: boolean;
+  duplicateSource?: 'database' | 'pdf';
+  forceKeepDuplicate?: boolean;
 }
 
 export interface PdfExtractionResult {
@@ -123,6 +136,15 @@ export interface PdfExtractionResult {
   totalPages: number;
   rawLineCount: number;
 }
+
+export interface TransaksiPatchItem {
+  txId: string;
+  kategori?: string;
+  sumberDana?: string;
+  keterangan?: string;
+}
+
+export type RowSaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
 export interface ToastMessage {
   id: string;

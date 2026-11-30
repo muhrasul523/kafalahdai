@@ -11,10 +11,16 @@ import type {
   LogUploadPdf,
   MasterKategori,
   MasterSumberDana,
+  MutasiTransaksi,
   ParsedBsiTransaction,
   StatusKlasifikasi,
+  TransaksiPatchItem,
 } from '../types/kafalah';
-import { buildTxId, extractDriveFolderId } from '../utils/formatters';
+import {
+  buildTxId,
+  extractDriveFolderId,
+  normalizeKebutuhanItem,
+} from '../utils/formatters';
 
 export function getSavedGasUrl(): string {
   try {
@@ -45,19 +51,80 @@ export function isLiveBackendConfigured(): boolean {
   return /^https:\/\/script\.google\.com\/macros\/s\//.test(url);
 }
 
+function normalizeDataset(raw: AppDataset): AppDataset {
+  return {
+    config: raw.config,
+    kebutuhanKafalah: Array.isArray(raw.kebutuhanKafalah)
+      ? raw.kebutuhanKafalah.map((k) => normalizeKebutuhanItem(k))
+      : [],
+    transaksi: Array.isArray(raw.transaksi)
+      ? raw.transaksi.map((tx) => ({
+          ...tx,
+          keterangan: typeof tx.keterangan === 'string' ? tx.keterangan : '',
+        }))
+      : [],
+    masterKategori: Array.isArray(raw.masterKategori) ? raw.masterKategori : [],
+    masterSumberDana: Array.isArray(raw.masterSumberDana) ? raw.masterSumberDana : [],
+    logUploadPdf: Array.isArray(raw.logUploadPdf) ? raw.logUploadPdf : [],
+  };
+}
+
+/**
+ * Cache Stale-While-Revalidate (SWR) di localStorage agar aplikasi terbuka INSTAN (<50ms)
+ * tanpa menunggu cold-start Google Apps Script, lalu disinkronkan di latar belakang.
+ */
+export function readCachedDataset(): {
+  dataset: AppDataset;
+  source: 'live-gas' | 'local-preview';
+} | null {
+  try {
+    if (isLiveBackendConfigured()) {
+      const raw = localStorage.getItem(STORAGE_KEYS.SWR_CACHE);
+      if (raw) {
+        const parsed = JSON.parse(raw) as AppDataset;
+        if (parsed && parsed.config && Array.isArray(parsed.transaksi)) {
+          return {
+            dataset: normalizeDataset(parsed),
+            source: 'live-gas',
+          };
+        }
+      }
+      return null;
+    }
+    return {
+      dataset: readLocalDataset(),
+      source: 'local-preview',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeCachedDataset(dataset: AppDataset): void {
+  try {
+    if (isLiveBackendConfigured()) {
+      localStorage.setItem(STORAGE_KEYS.SWR_CACHE, JSON.stringify(dataset));
+    } else {
+      writeLocalDataset(dataset);
+    }
+  } catch {
+    // Abaikan jika kuota localStorage penuh
+  }
+}
+
 function readLocalDataset(): AppDataset {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.LOCAL_DATASET);
     if (raw) {
       const parsed = JSON.parse(raw) as AppDataset;
       if (parsed && parsed.config && Array.isArray(parsed.transaksi)) {
-        return parsed;
+        return normalizeDataset(parsed);
       }
     }
   } catch {
     // Jatuh kembali ke seed awal jika JSON korup
   }
-  const seeded = createInitialSeedDataset();
+  const seeded = normalizeDataset(createInitialSeedDataset());
   writeLocalDataset(seeded);
   return seeded;
 }
@@ -123,8 +190,10 @@ export async function fetchInitialData(): Promise<{
     const res = await callGasPost<{ success: boolean; data: AppDataset }>({
       action: 'getInitialData',
     });
+    const normalized = normalizeDataset(res.data);
+    writeCachedDataset(normalized);
     return {
-      dataset: res.data,
+      dataset: normalized,
       source: 'live-gas',
     };
   }
@@ -210,56 +279,90 @@ export async function uploadAppLogo(params: {
   return {
     logoUrl: dataUrl,
     logoDriveId: 'LOCAL_LOGO',
-    message: 'Logo aplikasi berhasil diperbarui (tersimpan lokal; sambungkan Apps Script untuk arsip Google Drive).',
+    message:
+      'Logo aplikasi berhasil diperbarui (tersimpan lokal; sambungkan Apps Script untuk arsip Google Drive).',
   };
 }
 
+export interface DuplicateCheckItemResult {
+  index: number;
+  txId: string;
+  isDuplicate: boolean;
+  duplicateSource?: 'database' | 'pdf';
+}
+
 export async function previewCheckDuplicates(
-  transactions: ParsedBsiTransaction[]
+  transactions: ParsedBsiTransaction[],
+  localExistingTxIds?: Set<string>
 ): Promise<{
   totalChecked: number;
   newCount: number;
   duplicateCount: number;
-  duplicateIds: Set<string>;
+  items: DuplicateCheckItemResult[];
 }> {
   if (isLiveBackendConfigured()) {
     const res = await callGasPost<{
       totalChecked: number;
       newCount: number;
       duplicateCount: number;
-      items: Array<{ txId: string; isDuplicate: boolean }>;
+      items: Array<{
+        index?: number;
+        txId: string;
+        isDuplicate: boolean;
+        duplicateSource?: string;
+      }>;
     }>({
       action: 'previewCheckDuplicates',
       transactions,
     });
-    const duplicateIds = new Set(res.items.filter((i) => i.isDuplicate).map((i) => i.txId));
+
+    const items: DuplicateCheckItemResult[] = res.items.map((item, idx) => ({
+      index: item.index ?? idx,
+      txId: item.txId,
+      isDuplicate: Boolean(item.isDuplicate),
+      duplicateSource:
+        item.duplicateSource === 'database' || item.duplicateSource === 'pdf'
+          ? item.duplicateSource
+          : item.isDuplicate
+            ? 'database'
+            : undefined,
+    }));
+
     return {
       totalChecked: res.totalChecked,
       newCount: res.newCount,
       duplicateCount: res.duplicateCount,
-      duplicateIds,
+      items,
     };
   }
 
-  const dataset = readLocalDataset();
-  const existingSet = new Set(dataset.transaksi.map((t) => t.txId));
+  const existingSet =
+    localExistingTxIds ?? new Set(readLocalDataset().transaksi.map((t) => t.txId));
   const seenInBatch = new Set<string>();
-  const duplicateIds = new Set<string>();
+  const items: DuplicateCheckItemResult[] = [];
+  let dupCount = 0;
 
-  for (const tx of transactions) {
+  transactions.forEach((tx, index) => {
     const id = buildTxId(tx.tanggal, tx.jam, tx.ftNumber, tx.tipe, tx.nominal, tx.saldo);
-    if (existingSet.has(id) || seenInBatch.has(id)) {
-      duplicateIds.add(id);
-    } else {
-      seenInBatch.add(id);
-    }
-  }
+    const inDb = existingSet.has(id);
+    const inPdf = seenInBatch.has(id);
+    const isDuplicate = inDb || inPdf;
+    if (isDuplicate) dupCount++;
+    seenInBatch.add(id);
+
+    items.push({
+      index,
+      txId: id,
+      isDuplicate,
+      duplicateSource: inDb ? 'database' : inPdf ? 'pdf' : undefined,
+    });
+  });
 
   return {
     totalChecked: transactions.length,
-    newCount: transactions.length - duplicateIds.size,
-    duplicateCount: duplicateIds.size,
-    duplicateIds,
+    newCount: transactions.length - dupCount,
+    duplicateCount: dupCount,
+    items,
   };
 }
 
@@ -274,9 +377,11 @@ export async function importMutasiBatch(params: {
   totalTerbaca: number;
   transaksiBaru: number;
   transaksiDuplikat: number;
+  duplikatDisimpan?: number;
   namaFileDrive: string;
   driveFileId: string;
   linkDrive: string;
+  insertedTransactions?: MutasiTransaksi[];
   logEntry: LogUploadPdf;
   message: string;
 }> {
@@ -298,19 +403,37 @@ export async function importMutasiBatch(params: {
   const nowIso = now.toISOString();
 
   let newCount = 0;
-  let dupCount = 0;
+  let dupSkippedCount = 0;
+  let dupKeptCount = 0;
+  const insertedTransactions: MutasiTransaksi[] = [];
 
   for (const tx of params.transactions) {
-    const txId = buildTxId(tx.tanggal, tx.jam, tx.ftNumber, tx.tipe, tx.nominal, tx.saldo);
-    if (existingSet.has(txId) || seenInBatch.has(txId)) {
-      dupCount++;
-      continue;
+    const baseTxId = buildTxId(tx.tanggal, tx.jam, tx.ftNumber, tx.tipe, tx.nominal, tx.saldo);
+    const isCollision = existingSet.has(baseTxId) || seenInBatch.has(baseTxId);
+    let finalTxId = baseTxId;
+
+    if (isCollision) {
+      if (!tx.forceKeepDuplicate) {
+        dupSkippedCount++;
+        continue;
+      }
+      let counter = 2;
+      while (
+        existingSet.has(`${baseTxId}#DUP-${counter}`) ||
+        seenInBatch.has(`${baseTxId}#DUP-${counter}`)
+      ) {
+        counter++;
+      }
+      finalTxId = `${baseTxId}#DUP-${counter}`;
+      dupKeptCount++;
     }
-    seenInBatch.add(txId);
+
+    seenInBatch.add(finalTxId);
+    existingSet.add(finalTxId);
     newCount++;
 
-    dataset.transaksi.unshift({
-      txId,
+    const newItem: MutasiTransaksi = {
+      txId: finalTxId,
       periode: tx.periode,
       tanggal: tx.tanggal,
       jam: tx.jam,
@@ -321,11 +444,15 @@ export async function importMutasiBatch(params: {
       saldo: tx.saldo,
       kategori: '',
       sumberDana: '',
+      keterangan: '',
       statusKlasifikasi: 'Belum Diverifikasi',
       namaFileArsip: formattedName,
       driveFileId: '',
       createdAt: nowIso,
-    });
+    };
+
+    dataset.transaksi.unshift(newItem);
+    insertedTransactions.push(newItem);
   }
 
   const logEntry: LogUploadPdf = {
@@ -338,21 +465,85 @@ export async function importMutasiBatch(params: {
     linkDrive: '',
     totalTerbaca: params.transactions.length,
     transaksiBaru: newCount,
-    transaksiDuplikat: dupCount,
+    transaksiDuplikat: dupSkippedCount,
   };
 
   dataset.logUploadPdf.unshift(logEntry);
   writeLocalDataset(dataset);
 
+  const parts = [`${newCount} transaksi disimpan`];
+  if (dupKeptCount > 0) parts.push(`${dupKeptCount} duplikat disimpan keduanya`);
+  if (dupSkippedCount > 0) parts.push(`${dupSkippedCount} duplikat dilewati`);
+
   return {
     totalTerbaca: params.transactions.length,
     transaksiBaru: newCount,
-    transaksiDuplikat: dupCount,
+    transaksiDuplikat: dupSkippedCount,
+    duplikatDisimpan: dupKeptCount,
     namaFileDrive: formattedName,
     driveFileId: '',
     linkDrive: '',
+    insertedTransactions,
     logEntry,
-    message: `Import selesai: ${newCount} transaksi baru disimpan, ${dupCount} duplikat dilewati.`,
+    message: `Import selesai: ${parts.join(', ')}.`,
+  };
+}
+
+/**
+ * Simpan banyak perubahan transaksi (kategori, sumber dana, keterangan) dalam satu request
+ * untuk antrean latar belakang non-blocking.
+ */
+export async function batchUpdateTransaksi(params: {
+  adminCode: string;
+  updates: TransaksiPatchItem[];
+}): Promise<{ updatedCount: number; message: string }> {
+  if (params.updates.length === 0) {
+    return { updatedCount: 0, message: 'Tidak ada perubahan.' };
+  }
+
+  if (isLiveBackendConfigured()) {
+    return callGasPost({
+      action: 'batchUpdateTransaksi',
+      adminCode: params.adminCode,
+      updates: params.updates,
+    });
+  }
+
+  const dataset = readLocalDataset();
+  const patchMap = new Map(params.updates.map((u) => [u.txId, u]));
+  let updatedCount = 0;
+
+  dataset.transaksi = dataset.transaksi.map((tx) => {
+    const patch = patchMap.get(tx.txId);
+    if (!patch) return tx;
+    updatedCount++;
+    const nextKategori =
+      patch.kategori !== undefined ? patch.kategori.trim() : tx.kategori;
+    const nextSumber =
+      tx.tipe === 'CR'
+        ? patch.sumberDana !== undefined
+          ? patch.sumberDana.trim()
+          : tx.sumberDana
+        : '';
+    const nextKeterangan =
+      patch.keterangan !== undefined ? patch.keterangan.trim() : tx.keterangan;
+
+    const computedStatus: StatusKlasifikasi =
+      nextKategori !== '' ? 'Sudah Diverifikasi' : 'Belum Diverifikasi';
+
+    return {
+      ...tx,
+      kategori: nextKategori,
+      sumberDana: nextSumber,
+      keterangan: nextKeterangan,
+      statusKlasifikasi: computedStatus,
+    };
+  });
+
+  writeLocalDataset(dataset);
+  return {
+    updatedCount,
+    message: `${updatedCount} transaksi berhasil disimpan.`,
   };
 }
 
@@ -362,6 +553,7 @@ export async function updateTransaksiKlasifikasi(params: {
   txIds?: string[];
   kategori?: string;
   sumberDana?: string;
+  keterangan?: string;
   statusKlasifikasi?: StatusKlasifikasi;
 }): Promise<{ updatedCount: number; message: string }> {
   if (isLiveBackendConfigured()) {
@@ -385,6 +577,8 @@ export async function updateTransaksiKlasifikasi(params: {
           ? params.sumberDana.trim()
           : tx.sumberDana
         : '';
+    const nextKeterangan =
+      params.keterangan !== undefined ? params.keterangan.trim() : tx.keterangan;
 
     const computedStatus: StatusKlasifikasi =
       nextKategori !== '' ? 'Sudah Diverifikasi' : 'Belum Diverifikasi';
@@ -393,6 +587,7 @@ export async function updateTransaksiKlasifikasi(params: {
       ...tx,
       kategori: nextKategori,
       sumberDana: nextSumber,
+      keterangan: nextKeterangan,
       statusKlasifikasi: params.statusKlasifikasi ?? computedStatus,
     };
   });
@@ -422,20 +617,32 @@ export async function deleteTransaksi(
   return { message: 'Transaksi berhasil dihapus.' };
 }
 
-export async function saveKebutuhanKafalah(params: {
-  adminCode: string;
+export interface SaveKebutuhanPayload {
   idKebutuhan?: string;
   periode: string;
   jumlahDai: number;
-  nominalPerDai: number;
-  totalKebutuhan: number;
+  nominalDai: number;
+  jumlahDaiyah: number;
+  nominalDaiyah: number;
+  jumlahTimLajnah: number;
+  nominalTimLajnah: number;
+  jumlahSupportLainnya: number;
+  nominalSupportLainnya: number;
   catatan: string;
-}): Promise<{ item: KebutuhanKafalah; message: string }> {
+}
+
+export async function saveKebutuhanKafalah(
+  params: { adminCode: string } & SaveKebutuhanPayload
+): Promise<{ item: KebutuhanKafalah; message: string }> {
   if (isLiveBackendConfigured()) {
-    return callGasPost({
+    const res = await callGasPost<{ item: KebutuhanKafalah; message: string }>({
       action: 'saveKebutuhanKafalah',
       ...params,
     });
+    return {
+      item: normalizeKebutuhanItem(res.item),
+      message: res.message,
+    };
   }
 
   const dataset = readLocalDataset();
@@ -446,18 +653,23 @@ export async function saveKebutuhanKafalah(params: {
       k.periode === params.periode
   );
 
-  const item: KebutuhanKafalah = {
+  const item = normalizeKebutuhanItem({
     idKebutuhan:
       existingIdx >= 0
         ? dataset.kebutuhanKafalah[existingIdx].idKebutuhan
         : params.idKebutuhan || `KEB-${params.periode.replace('-', '')}`,
     periode: params.periode,
     jumlahDai: params.jumlahDai,
-    nominalPerDai: params.nominalPerDai,
-    totalKebutuhan: params.totalKebutuhan,
+    nominalDai: params.nominalDai,
+    jumlahDaiyah: params.jumlahDaiyah,
+    nominalDaiyah: params.nominalDaiyah,
+    jumlahTimLajnah: params.jumlahTimLajnah,
+    nominalTimLajnah: params.nominalTimLajnah,
+    jumlahSupportLainnya: params.jumlahSupportLainnya,
+    nominalSupportLainnya: params.nominalSupportLainnya,
     catatan: params.catatan,
     updatedAt: nowIso,
-  };
+  });
 
   if (existingIdx >= 0) {
     dataset.kebutuhanKafalah[existingIdx] = item;

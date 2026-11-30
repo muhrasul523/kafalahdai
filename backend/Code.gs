@@ -5,15 +5,12 @@
  * ============================================================================
  *
  * CARA PENGGUNAAN:
- * 1. Buka Google Spreadsheet baru -> menu Ekstensi -> Apps Script.
- * 2. Hapus kode default lalu salin-tempel seluruh isi file Code.gs ini.
- * 3. Sesuaikan konstanta konfigurasi di bawah (opsional: DEFAULT_DRIVE_FOLDER_ID).
- * 4. Pilih fungsi `setupDatabase` pada toolbar editor, lalu klik "Jalankan" (Run)
- *    dan berikan izin akses Spreadsheet & Google Drive.
- * 5. Klik "Terapkan" (Deploy) -> "Deployment baru" -> pilih "Aplikasi web"
- *    - Jalankan sebagai: Saya (Me)
- *    - Yang memiliki akses: Siapa saja (Anyone)
- * 6. Salin URL Web App yang dihasilkan lalu tempel pada menu Pengaturan Admin di Frontend.
+ * 1. Buka Google Spreadsheet -> menu Ekstensi -> Apps Script.
+ * 2. Hapus kode lama lalu salin-tempel seluruh isi file Code.gs ini.
+ * 3. Pilih fungsi `setupDatabase` pada toolbar editor, lalu klik "Jalankan" (Run)
+ *    untuk otomatis menambahkan kolom baru (4 kategori kafalah & Keterangan_Manual)
+ *    tanpa menghapus data yang sudah ada.
+ * 4. Klik "Terapkan" (Deploy) -> "Kelola deployment" -> Edit -> Versi baru -> Terapkan.
  */
 
 // ============================================================================
@@ -40,7 +37,14 @@ var SHEET_SCHEMAS = {
     'ID_Kebutuhan',
     'Periode',
     'Jumlah_Dai',
-    'Nominal_Per_Dai',
+    'Nominal_Dai',
+    'Jumlah_Daiyah',
+    'Nominal_Daiyah',
+    'Jumlah_Tim_Lajnah',
+    'Nominal_Tim_Lajnah',
+    'Jumlah_Support_Lainnya',
+    'Nominal_Support_Lainnya',
+    'Total_Penerima',
     'Total_Kebutuhan',
     'Catatan',
     'Updated_At'
@@ -57,6 +61,7 @@ var SHEET_SCHEMAS = {
     'Saldo',
     'Kategori',
     'Sumber_Dana',
+    'Keterangan_Manual',
     'Status_Klasifikasi',
     'Nama_File_Arsip',
     'Drive_File_ID',
@@ -116,8 +121,8 @@ var TEXT_COLUMNS = {
 // ============================================================================
 
 /**
- * Menyiapkan seluruh tab, header kolom, format tampilan, dan data awal bawaan.
- * Jalankan fungsi ini sekali dari editor Apps Script saat pertama kali instalasi.
+ * Menyiapkan seluruh tab, header kolom (termasuk kolom baru tanpa merusak data lama),
+ * format tampilan, dan data awal bawaan.
  */
 function setupDatabase() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -207,9 +212,7 @@ function setupSheets() {
 }
 
 /**
- * Jalankan fungsi ini dari editor Apps Script apabila tab Pengaturan_Aplikasi
- * sebelumnya sudah terbuat dengan kode akses/folder lama dan ingin langsung
- * disamakan dengan konstanta terbaru di atas (kode akses "." dan folder Drive terbaru).
+ * Menyamakan pengaturan dasar Spreadsheet dengan konstanta terbaru di atas.
  */
 function syncDefaultSettings() {
   var ss = ensureInitializedSpreadsheet_();
@@ -289,6 +292,11 @@ function doPost(e) {
           return handleUpdateTransaksiKlasifikasi_(payload);
         });
 
+      case 'batchUpdateTransaksi':
+        return withScriptLock_(function () {
+          return handleBatchUpdateTransaksi_(payload);
+        });
+
       case 'deleteTransaksi':
         return withScriptLock_(function () {
           return handleDeleteTransaksi_(payload);
@@ -342,12 +350,39 @@ function handleGetInitialData_() {
   var configMap = readConfigMap_(ss.getSheetByName(SHEET_NAMES.PENGATURAN));
 
   var kebutuhanList = readSheetAsObjects_(ss.getSheetByName(SHEET_NAMES.KEBUTUHAN)).map(function (row) {
+    var jumlahDai = toNumber_(row.Jumlah_Dai);
+    var nominalDai = toNumber_(row.Nominal_Dai);
+    var jumlahDaiyah = toNumber_(row.Jumlah_Daiyah);
+    var nominalDaiyah = toNumber_(row.Nominal_Daiyah);
+    var jumlahTimLajnah = toNumber_(row.Jumlah_Tim_Lajnah);
+    var nominalTimLajnah = toNumber_(row.Nominal_Tim_Lajnah);
+    var jumlahSupportLainnya = toNumber_(row.Jumlah_Support_Lainnya);
+    var nominalSupportLainnya = toNumber_(row.Nominal_Support_Lainnya);
+
+    var sumNominal = nominalDai + nominalDaiyah + nominalTimLajnah + nominalSupportLainnya;
+    var legacyTotal = toNumber_(row.Total_Kebutuhan);
+
+    // Kompatibilitas data lama (sebelum pemecahan 4 kategori)
+    if (sumNominal === 0 && legacyTotal > 0) {
+      nominalDai = legacyTotal;
+      sumNominal = legacyTotal;
+    }
+
+    var totalPenerima = jumlahDai + jumlahDaiyah + jumlahTimLajnah + jumlahSupportLainnya;
+
     return {
       idKebutuhan: String(row.ID_Kebutuhan || ''),
       periode: normalizePeriode_(row.Periode),
-      jumlahDai: toNumber_(row.Jumlah_Dai),
-      nominalPerDai: toNumber_(row.Nominal_Per_Dai),
-      totalKebutuhan: toNumber_(row.Total_Kebutuhan),
+      jumlahDai: jumlahDai,
+      nominalDai: nominalDai,
+      jumlahDaiyah: jumlahDaiyah,
+      nominalDaiyah: nominalDaiyah,
+      jumlahTimLajnah: jumlahTimLajnah,
+      nominalTimLajnah: nominalTimLajnah,
+      jumlahSupportLainnya: jumlahSupportLainnya,
+      nominalSupportLainnya: nominalSupportLainnya,
+      totalPenerima: totalPenerima,
+      totalKebutuhan: sumNominal,
       catatan: String(row.Catatan || ''),
       updatedAt: String(row.Updated_At || '')
     };
@@ -357,6 +392,7 @@ function handleGetInitialData_() {
     var tipe = String(row.Tipe || '').toUpperCase() === 'CR' ? 'CR' : 'DB';
     var kategori = String(row.Kategori || '').trim();
     var sumberDana = String(row.Sumber_Dana || '').trim();
+    var keterangan = String(row.Keterangan_Manual || '').trim();
     var status = kategori !== '' ? 'Sudah Diverifikasi' : 'Belum Diverifikasi';
 
     return {
@@ -371,6 +407,7 @@ function handleGetInitialData_() {
       saldo: toNumber_(row.Saldo),
       kategori: kategori,
       sumberDana: sumberDana,
+      keterangan: keterangan,
       statusKlasifikasi: status,
       namaFileArsip: String(row.Nama_File_Arsip || ''),
       driveFileId: String(row.Drive_File_ID || ''),
@@ -470,7 +507,6 @@ function handleUploadAppLogo_(payload) {
   var pengaturanSheet = ss.getSheetByName(SHEET_NAMES.PENGATURAN);
   var configMap = readConfigMap_(pengaturanSheet);
 
-  // Mendukung reset logo kembali ke ikon vektor bawaan
   if (payload.resetToDefault === true) {
     upsertConfigKey_(pengaturanSheet, 'logo_url', '');
     upsertConfigKey_(pengaturanSheet, 'logo_drive_id', '');
@@ -511,7 +547,7 @@ function handleUploadAppLogo_(payload) {
   try {
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   } catch (shareErr) {
-    // Jika kebijakan domain Workspace membatasi publik, tetap simpan ID dan fallback URL
+    // Jika kebijakan domain membatasi publik, tetap simpan ID
   }
 
   var fileId = file.getId();
@@ -535,13 +571,17 @@ function handlePreviewCheckDuplicates_(payload) {
   var existingIds = getExistingTxIdSet_(ss.getSheetByName(SHEET_NAMES.MUTASI));
 
   var seenInBatch = {};
-  var results = items.map(function (tx) {
+  var results = items.map(function (tx, index) {
     var normalized = normalizeIncomingTx_(tx);
-    var isDup = Boolean(existingIds[normalized.txId] || seenInBatch[normalized.txId]);
+    var inDb = Boolean(existingIds[normalized.txId]);
+    var inBatch = Boolean(seenInBatch[normalized.txId]);
+    var isDup = inDb || inBatch;
     seenInBatch[normalized.txId] = true;
     return {
+      index: index,
       txId: normalized.txId,
-      isDuplicate: isDup
+      isDuplicate: isDup,
+      duplicateSource: inDb ? 'database' : (inBatch ? 'pdf' : '')
     };
   });
 
@@ -562,6 +602,8 @@ function handleImportMutasiBatch_(payload) {
   assertAdminAuth_(ss, payload.adminCode);
 
   var mutasiSheet = ss.getSheetByName(SHEET_NAMES.MUTASI);
+  ensureHeaders_(mutasiSheet, SHEET_SCHEMAS.Mutasi_Transaksi);
+
   var logSheet = ss.getSheetByName(SHEET_NAMES.LOG_UPLOAD);
   var pengaturanSheet = ss.getSheetByName(SHEET_NAMES.PENGATURAN);
   var configMap = readConfigMap_(pengaturanSheet);
@@ -608,19 +650,40 @@ function handleImportMutasiBatch_(payload) {
   var existingIds = getExistingTxIdSet_(mutasiSheet);
   var seenInBatch = {};
   var rowsToInsert = [];
-  var duplicateCount = 0;
+  var insertedTransactions = [];
+  var duplicateSkippedCount = 0;
+  var duplicateKeptCount = 0;
   var nowIso = formatIsoNow_();
 
   items.forEach(function (rawTx) {
     var tx = normalizeIncomingTx_(rawTx);
-    if (existingIds[tx.txId] || seenInBatch[tx.txId]) {
-      duplicateCount++;
-      return;
+    var forceKeep = Boolean(rawTx && rawTx.forceKeepDuplicate === true);
+    var isCollision = Boolean(existingIds[tx.txId] || seenInBatch[tx.txId]);
+    var finalTxId = tx.txId;
+
+    if (isCollision) {
+      if (!forceKeep) {
+        duplicateSkippedCount++;
+        return;
+      }
+      // Admin memilih "Simpan Keduanya": beri akhiran unik agar kedua baris tetap tersimpan terpisah
+      var dupCounter = 2;
+      while (existingIds[tx.txId + '#DUP-' + dupCounter] || seenInBatch[tx.txId + '#DUP-' + dupCounter]) {
+        dupCounter++;
+      }
+      finalTxId = tx.txId + '#DUP-' + dupCounter;
+      duplicateKeptCount++;
     }
-    seenInBatch[tx.txId] = true;
+
+    seenInBatch[finalTxId] = true;
+    existingIds[finalTxId] = true;
+
+    var statusKlasifikasi = tx.kategori ? 'Sudah Diverifikasi' : 'Belum Diverifikasi';
+    var sumberFinal = tx.tipe === 'CR' ? (tx.sumberDana || '') : '';
+    var ketFinal = tx.keterangan || '';
 
     rowsToInsert.push({
-      Tx_ID: tx.txId,
+      Tx_ID: finalTxId,
       Periode: tx.periode,
       Tanggal: tx.tanggal,
       Jam: tx.jam,
@@ -630,11 +693,31 @@ function handleImportMutasiBatch_(payload) {
       Nominal: tx.nominal,
       Saldo: tx.saldo,
       Kategori: tx.kategori || '',
-      Sumber_Dana: tx.tipe === 'CR' ? (tx.sumberDana || '') : '',
-      Status_Klasifikasi: tx.kategori ? 'Sudah Diverifikasi' : 'Belum Diverifikasi',
+      Sumber_Dana: sumberFinal,
+      Keterangan_Manual: ketFinal,
+      Status_Klasifikasi: statusKlasifikasi,
       Nama_File_Arsip: formattedArchiveName,
       Drive_File_ID: driveFileId,
       Created_At: nowIso
+    });
+
+    insertedTransactions.push({
+      txId: finalTxId,
+      periode: tx.periode,
+      tanggal: tx.tanggal,
+      jam: tx.jam,
+      ftNumber: tx.ftNumber,
+      deskripsi: tx.deskripsi,
+      tipe: tx.tipe,
+      nominal: tx.nominal,
+      saldo: tx.saldo,
+      kategori: tx.kategori || '',
+      sumberDana: sumberFinal,
+      keterangan: ketFinal,
+      statusKlasifikasi: statusKlasifikasi,
+      namaFileArsip: formattedArchiveName,
+      driveFileId: driveFileId,
+      createdAt: nowIso
     });
   });
 
@@ -654,18 +737,28 @@ function handleImportMutasiBatch_(payload) {
     Link_Drive: driveFileUrl,
     Total_Terbaca: items.length,
     Transaksi_Baru: rowsToInsert.length,
-    Transaksi_Duplikat: duplicateCount
+    Transaksi_Duplikat: duplicateSkippedCount
   };
   appendObjectsByHeader_(logSheet, [logEntry]);
+
+  var msgParts = [rowsToInsert.length + ' transaksi disimpan'];
+  if (duplicateKeptCount > 0) {
+    msgParts.push(duplicateKeptCount + ' duplikat disimpan keduanya');
+  }
+  if (duplicateSkippedCount > 0) {
+    msgParts.push(duplicateSkippedCount + ' duplikat dilewati');
+  }
 
   return {
     success: true,
     totalTerbaca: items.length,
     transaksiBaru: rowsToInsert.length,
-    transaksiDuplikat: duplicateCount,
+    transaksiDuplikat: duplicateSkippedCount,
+    duplikatDisimpan: duplicateKeptCount,
     namaFileDrive: formattedArchiveName,
     driveFileId: driveFileId,
     linkDrive: driveFileUrl,
+    insertedTransactions: insertedTransactions,
     logEntry: {
       idLog: logEntry.ID_Log,
       waktuUpload: logEntry.Waktu_Upload,
@@ -678,7 +771,98 @@ function handleImportMutasiBatch_(payload) {
       transaksiBaru: logEntry.Transaksi_Baru,
       transaksiDuplikat: logEntry.Transaksi_Duplikat
     },
-    message: 'Import selesai: ' + rowsToInsert.length + ' transaksi baru disimpan, ' + duplicateCount + ' duplikat dilewati.'
+    message: 'Import selesai: ' + msgParts.join(', ') + '.'
+  };
+}
+
+/**
+ * Pembaruan banyak transaksi sekaligus (tiap baris bisa beda kategori, sumber dana, & keterangan)
+ * dalam satu kali lock dan satu kali tulis Spreadsheet agar verifikasi di latar belakang super cepat.
+ */
+function handleBatchUpdateTransaksi_(payload) {
+  var ss = ensureInitializedSpreadsheet_();
+  assertAdminAuth_(ss, payload.adminCode);
+
+  var sheet = ss.getSheetByName(SHEET_NAMES.MUTASI);
+  ensureHeaders_(sheet, SHEET_SCHEMAS.Mutasi_Transaksi);
+
+  var headerMap = getHeaderMap_(sheet);
+  var lastRow = sheet.getLastRow();
+  if (lastRow <= 1) {
+    return {
+      success: true,
+      updatedCount: 0,
+      message: 'Belum ada data transaksi di spreadsheet.'
+    };
+  }
+
+  var updates = Array.isArray(payload.updates) ? payload.updates : [];
+  if (updates.length === 0) {
+    return {
+      success: true,
+      updatedCount: 0,
+      message: 'Tidak ada perubahan yang dikirim.'
+    };
+  }
+
+  var patchById = {};
+  updates.forEach(function (u) {
+    if (u && u.txId) {
+      patchById[String(u.txId)] = u;
+    }
+  });
+
+  var colTxId = headerMap.Tx_ID;
+  var colTipe = headerMap.Tipe;
+  var colKategori = headerMap.Kategori;
+  var colSumber = headerMap.Sumber_Dana;
+  var colKeterangan = headerMap.Keterangan_Manual;
+  var colStatus = headerMap.Status_Klasifikasi;
+
+  var lastCol = sheet.getLastColumn();
+  var values = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+  var updatedCount = 0;
+
+  for (var i = 0; i < values.length; i++) {
+    var row = values[i];
+    var rowTxId = String(row[colTxId - 1] || '');
+    var patch = patchById[rowTxId];
+    if (!patch) continue;
+
+    var rowTipe = String(row[colTipe - 1] || '').toUpperCase();
+    var finalKategori = typeof patch.kategori === 'string'
+      ? String(patch.kategori).trim()
+      : String(row[colKategori - 1] || '').trim();
+
+    var finalSumber = rowTipe === 'CR'
+      ? (typeof patch.sumberDana === 'string'
+          ? String(patch.sumberDana).trim()
+          : String(row[colSumber - 1] || '').trim())
+      : '';
+
+    var finalKeterangan = typeof patch.keterangan === 'string'
+      ? String(patch.keterangan).trim()
+      : (colKeterangan ? String(row[colKeterangan - 1] || '').trim() : '');
+
+    var finalStatus = finalKategori !== '' ? 'Sudah Diverifikasi' : 'Belum Diverifikasi';
+
+    row[colKategori - 1] = finalKategori;
+    row[colSumber - 1] = finalSumber;
+    if (colKeterangan) {
+      row[colKeterangan - 1] = finalKeterangan;
+    }
+    row[colStatus - 1] = finalStatus;
+    updatedCount++;
+  }
+
+  if (updatedCount > 0) {
+    sheet.getRange(2, 1, values.length, lastCol).setValues(values);
+  }
+
+  return {
+    success: true,
+    updatedCount: updatedCount,
+    message: updatedCount + ' transaksi berhasil disimpan.'
   };
 }
 
@@ -687,6 +871,8 @@ function handleUpdateTransaksiKlasifikasi_(payload) {
   assertAdminAuth_(ss, payload.adminCode);
 
   var sheet = ss.getSheetByName(SHEET_NAMES.MUTASI);
+  ensureHeaders_(sheet, SHEET_SCHEMAS.Mutasi_Transaksi);
+
   var headerMap = getHeaderMap_(sheet);
   var lastRow = sheet.getLastRow();
   if (lastRow <= 1) {
@@ -709,6 +895,7 @@ function handleUpdateTransaksiKlasifikasi_(payload) {
   var colTipe = headerMap.Tipe;
   var colKategori = headerMap.Kategori;
   var colSumber = headerMap.Sumber_Dana;
+  var colKeterangan = headerMap.Keterangan_Manual;
   var colStatus = headerMap.Status_Klasifikasi;
 
   if (!colTxId || !colKategori || !colSumber || !colStatus) {
@@ -721,8 +908,10 @@ function handleUpdateTransaksiKlasifikasi_(payload) {
 
   var hasKategori = typeof payload.kategori === 'string';
   var hasSumber = typeof payload.sumberDana === 'string';
+  var hasKeterangan = typeof payload.keterangan === 'string';
   var newKategori = hasKategori ? String(payload.kategori).trim() : null;
   var newSumber = hasSumber ? String(payload.sumberDana).trim() : null;
+  var newKeterangan = hasKeterangan ? String(payload.keterangan).trim() : null;
 
   for (var i = 0; i < values.length; i++) {
     var row = values[i];
@@ -736,6 +925,9 @@ function handleUpdateTransaksiKlasifikasi_(payload) {
     var finalSumber = rowTipe === 'CR'
       ? (hasSumber ? newSumber : String(row[colSumber - 1] || '').trim())
       : '';
+    var finalKeterangan = hasKeterangan
+      ? newKeterangan
+      : (colKeterangan ? String(row[colKeterangan - 1] || '').trim() : '');
 
     var finalStatus = finalKategori !== ''
       ? 'Sudah Diverifikasi'
@@ -756,6 +948,9 @@ function handleUpdateTransaksiKlasifikasi_(payload) {
 
     row[colKategori - 1] = finalKategori;
     row[colSumber - 1] = finalSumber;
+    if (colKeterangan) {
+      row[colKeterangan - 1] = finalKeterangan;
+    }
     row[colStatus - 1] = finalStatus;
     updatedCount++;
   }
@@ -807,18 +1002,25 @@ function handleSaveKebutuhanKafalah_(payload) {
   assertAdminAuth_(ss, payload.adminCode);
 
   var sheet = ss.getSheetByName(SHEET_NAMES.KEBUTUHAN);
+  ensureHeaders_(sheet, SHEET_SCHEMAS.Kebutuhan_Kafalah);
   var headerMap = getHeaderMap_(sheet);
 
   var periode = normalizePeriode_(payload.periode);
   if (!/^\d{4}-\d{2}$/.test(periode)) {
-    throw new Error('Format periode wajib YYYY-MM (contoh: 2026-11).');
+    throw new Error('Format periode wajib YYYY-MM (contoh: 2026-10).');
   }
 
-  var jumlahDai = toNumber_(payload.jumlahDai);
-  var nominalPerDai = toNumber_(payload.nominalPerDai);
-  var totalKebutuhan = payload.totalKebutuhan !== undefined && payload.totalKebutuhan !== null
-    ? toNumber_(payload.totalKebutuhan)
-    : (jumlahDai * nominalPerDai);
+  var jumlahDai = Math.max(0, toNumber_(payload.jumlahDai));
+  var nominalDai = Math.max(0, toNumber_(payload.nominalDai));
+  var jumlahDaiyah = Math.max(0, toNumber_(payload.jumlahDaiyah));
+  var nominalDaiyah = Math.max(0, toNumber_(payload.nominalDaiyah));
+  var jumlahTimLajnah = Math.max(0, toNumber_(payload.jumlahTimLajnah));
+  var nominalTimLajnah = Math.max(0, toNumber_(payload.nominalTimLajnah));
+  var jumlahSupportLainnya = Math.max(0, toNumber_(payload.jumlahSupportLainnya));
+  var nominalSupportLainnya = Math.max(0, toNumber_(payload.nominalSupportLainnya));
+
+  var totalPenerima = jumlahDai + jumlahDaiyah + jumlahTimLajnah + jumlahSupportLainnya;
+  var totalKebutuhan = nominalDai + nominalDaiyah + nominalTimLajnah + nominalSupportLainnya;
   var catatan = String(payload.catatan || '').trim();
   var nowIso = formatIsoNow_();
 
@@ -847,7 +1049,14 @@ function handleSaveKebutuhanKafalah_(payload) {
     ID_Kebutuhan: idKebutuhan,
     Periode: periode,
     Jumlah_Dai: jumlahDai,
-    Nominal_Per_Dai: nominalPerDai,
+    Nominal_Dai: nominalDai,
+    Jumlah_Daiyah: jumlahDaiyah,
+    Nominal_Daiyah: nominalDaiyah,
+    Jumlah_Tim_Lajnah: jumlahTimLajnah,
+    Nominal_Tim_Lajnah: nominalTimLajnah,
+    Jumlah_Support_Lainnya: jumlahSupportLainnya,
+    Nominal_Support_Lainnya: nominalSupportLainnya,
+    Total_Penerima: totalPenerima,
     Total_Kebutuhan: totalKebutuhan,
     Catatan: catatan,
     Updated_At: nowIso
@@ -865,7 +1074,14 @@ function handleSaveKebutuhanKafalah_(payload) {
       idKebutuhan: record.ID_Kebutuhan,
       periode: record.Periode,
       jumlahDai: record.Jumlah_Dai,
-      nominalPerDai: record.Nominal_Per_Dai,
+      nominalDai: record.Nominal_Dai,
+      jumlahDaiyah: record.Jumlah_Daiyah,
+      nominalDaiyah: record.Nominal_Daiyah,
+      jumlahTimLajnah: record.Jumlah_Tim_Lajnah,
+      nominalTimLajnah: record.Nominal_Tim_Lajnah,
+      jumlahSupportLainnya: record.Jumlah_Support_Lainnya,
+      nominalSupportLainnya: record.Nominal_Support_Lainnya,
+      totalPenerima: record.Total_Penerima,
       totalKebutuhan: record.Total_Kebutuhan,
       catatan: record.Catatan,
       updatedAt: record.Updated_At
@@ -913,7 +1129,6 @@ function handleSaveMasterKategori_(payload) {
   var sheet = ss.getSheetByName(SHEET_NAMES.KATEGORI);
   var headerMap = getHeaderMap_(sheet);
 
-  // Dukung penghapusan jika mode === 'delete'
   if (payload.mode === 'delete') {
     var deleteId = String(payload.idKategori || '').trim();
     if (!deleteId) throw new Error('ID_Kategori wajib diisi untuk menghapus.');
@@ -1162,7 +1377,7 @@ function getHeaderMap_(sheet) {
   for (var i = 0; i < headers.length; i++) {
     var key = String(headers[i] || '').trim();
     if (key) {
-      map[key] = i + 1; // 1-indexed column number
+      map[key] = i + 1;
     }
   }
   return map;
@@ -1214,7 +1429,6 @@ function appendObjectsByHeader_(sheet, objects) {
   var startRow = sheet.getLastRow() + 1;
   var targetRange = sheet.getRange(startRow, 1, rowsMatrix.length, lastCol);
 
-  // Set format teks ('@') pada kolom sensitif sebelum setValues agar tidak terformat otomatis
   for (var c = 0; c < headers.length; c++) {
     if (TEXT_COLUMNS[headers[c]]) {
       sheet.getRange(startRow, c + 1, rowsMatrix.length, 1).setNumberFormat('@');
@@ -1351,7 +1565,8 @@ function normalizeIncomingTx_(tx) {
     nominal: nominal,
     saldo: saldo,
     kategori: String(tx.kategori || '').trim(),
-    sumberDana: String(tx.sumberDana || '').trim()
+    sumberDana: String(tx.sumberDana || '').trim(),
+    keterangan: String(tx.keterangan || '').trim()
   };
 }
 
@@ -1433,7 +1648,6 @@ function toNumber_(val) {
   if (val === null || val === undefined || val === '') return 0;
   var str = String(val).trim().replace(/[^0-9.,-]/g, '');
   if (!str) return 0;
-  // Tangani format Indonesia 1.250.000,00 vs Internasional 1,250,000.00
   var lastComma = str.lastIndexOf(',');
   var lastDot = str.lastIndexOf('.');
   if (lastComma > lastDot) {

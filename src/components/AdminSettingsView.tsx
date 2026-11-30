@@ -5,6 +5,7 @@ import {
   Copy,
   Database,
   Download,
+  Globe,
   ImagePlus,
   KeyRound,
   Landmark,
@@ -15,6 +16,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  Share2,
   Trash2,
   X,
 } from 'lucide-react';
@@ -27,6 +29,12 @@ import type {
   MasterSumberDana,
 } from '../types/kafalah';
 import { BADGE_COLOR_OPTIONS, getBadgeColorStyle } from '../config/appConfig';
+import {
+  generateFaviconPngFromLogo,
+  generateWaPreviewJpg,
+  getCachedLogoDataUrl,
+  triggerDataUrlDownload,
+} from '../utils/brandingAssets';
 import { extractDriveFolderId, prepareLogoImageUpload } from '../utils/formatters';
 import { AppLogo } from './AppLogo';
 
@@ -97,7 +105,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   const [noRekInput, setNoRekInput] = useState(config.noRekeningBsi || '');
   const [savingConfig, setSavingConfig] = useState(false);
 
-  // 2. Upload Logo & Ubah Kode Akses Admin
+  // 2. Upload Logo, Favicon, Preview WA & Ubah Kode Akses Admin
   const logoInputRef = useRef<HTMLInputElement>(null);
   const [logoPreview, setLogoPreview] = useState<string>(config.logoUrl || '');
   const [pendingLogoPayload, setPendingLogoPayload] = useState<{
@@ -107,6 +115,17 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   } | null>(null);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [logoError, setLogoError] = useState('');
+
+  // Preview WA teks di bawah logo
+  const [waJudul, setWaJudul] = useState('Sistem Manajemen Kafalah Dai');
+  const [waSubjudul, setWaSubjudul] = useState(
+    `${config.namaLembaga || 'Lajnah Dai - DUWD'} · Transparansi Mutasi Rekening`
+  );
+  const [waBarisBawah, setWaBarisBawah] = useState(
+    `kafalahdai.duwd.web.id · BSI ${config.noRekeningBsi || '7777767407'}`
+  );
+  const [exportingAsset, setExportingAsset] = useState<'favicon' | 'wa' | null>(null);
+  const [exportNote, setExportNote] = useState('');
 
   const [currentPasscode, setCurrentPasscode] = useState('');
   const [newPasscode, setNewPasscode] = useState('');
@@ -131,6 +150,10 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
 
   // 5. Copy Code.gs state
   const [copiedCodeGs, setCopiedCodeGs] = useState(false);
+
+  const effectiveLogoForDisplay = logoPreview || config.logoUrl || getCachedLogoDataUrl();
+  const effectiveLogoForCanvas =
+    pendingLogoPayload?.dataUrl || getCachedLogoDataUrl() || config.logoUrl || '';
 
   const handleCopyCodeGs = async () => {
     try {
@@ -192,6 +215,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
     e.target.value = '';
     if (!file) return;
     setLogoError('');
+    setExportNote('');
     try {
       const prepared = await prepareLogoImageUpload(file);
       setPendingLogoPayload(prepared);
@@ -228,6 +252,51 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
       setLogoPreview('');
     } finally {
       setUploadingLogo(false);
+    }
+  };
+
+  const handleDownloadFaviconPng = async () => {
+    setExportingAsset('favicon');
+    setExportNote('');
+    try {
+      const pngDataUrl = await generateFaviconPngFromLogo(effectiveLogoForCanvas);
+      triggerDataUrlDownload(pngDataUrl, 'favicon.png');
+      setExportNote(
+        'favicon.png berhasil diunduh. Unggah/timpa ke folder public/favicon.png di GitHub agar permanen.'
+      );
+    } catch (err) {
+      setExportNote(
+        err instanceof Error
+          ? `${err.message} Coba pilih ulang file logo dari perangkat Anda lalu unduh lagi.`
+          : 'Gagal membuat favicon.png.'
+      );
+    } finally {
+      setExportingAsset(null);
+    }
+  };
+
+  const handleDownloadWaPreviewJpg = async () => {
+    setExportingAsset('wa');
+    setExportNote('');
+    try {
+      const jpgDataUrl = await generateWaPreviewJpg({
+        logoSource: effectiveLogoForCanvas,
+        judul: waJudul.trim(),
+        subjudul: waSubjudul.trim(),
+        barisBawah: waBarisBawah.trim(),
+      });
+      triggerDataUrlDownload(jpgDataUrl, 'og-preview.jpg');
+      setExportNote(
+        'og-preview.jpg (1200×630) berhasil diunduh. Unggah/timpa ke public/og-preview.jpg di GitHub agar link WhatsApp langsung memakai logo & teks ini.'
+      );
+    } catch (err) {
+      setExportNote(
+        err instanceof Error
+          ? `${err.message} Coba pilih ulang file logo dari perangkat Anda lalu unduh lagi.`
+          : 'Gagal membuat og-preview.jpg.'
+      );
+    } finally {
+      setExportingAsset(null);
     }
   };
 
@@ -323,8 +392,8 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
               Pengaturan Sistem Admin
             </h1>
             <p className="text-xs text-slate-500 mt-1">
-              Kelola koneksi Apps Script, folder Drive, logo, kode akses, master data,
-              dan salin langsung kode backend <span className="font-mono-tabular">Code.gs</span>.
+              Kelola koneksi Apps Script, folder Drive, logo, favicon &amp; preview WA,
+              kode akses, master data, dan salin <span className="font-mono-tabular">Code.gs</span>.
             </p>
           </div>
           <div className="text-xs font-semibold text-slate-600 shrink-0">
@@ -334,9 +403,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                 dataSource === 'live-gas' ? 'text-emerald-700' : 'text-amber-700'
               }
             >
-              {dataSource === 'live-gas'
-                ? 'Google Sheets Live'
-                : 'Penyimpanan Lokal'}
+              {dataSource === 'live-gas' ? 'Google Sheets Live' : 'Penyimpanan Lokal'}
             </span>
           </div>
         </div>
@@ -346,7 +413,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
             {(
               [
                 { key: 'umum', label: 'Backend & Drive', icon: Database },
-                { key: 'logo-akses', label: 'Logo & Akses', icon: KeyRound },
+                { key: 'logo-akses', label: 'Logo, Favicon & WA', icon: KeyRound },
                 { key: 'kategori', label: 'Kategori', icon: Layers },
                 { key: 'sumber-dana', label: 'Sumber Dana', icon: Landmark },
                 { key: 'kode-gs', label: 'Kode Code.gs', icon: Code2 },
@@ -497,179 +564,344 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
         </div>
       )}
 
-      {/* BAGIAN 2: UPLOAD LOGO APLIKASI & UBAH KODE AKSES ADMIN */}
+      {/* BAGIAN 2: UPLOAD LOGO, FAVICON, PREVIEW LINK WHATSAPP & KODE AKSES ADMIN */}
       {section === 'logo-akses' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-          <section className="glass-panel rounded-3xl p-5 sm:p-6 space-y-5">
-            <div className="pb-4 border-b border-slate-200/70">
-              <h2 className="text-base font-bold text-slate-900">
-                Upload &amp; Ganti Logo Aplikasi
-              </h2>
-              <p className="text-xs text-slate-500 mt-1">
-                Logo yang diunggah akan otomatis tampil di header seluruh aplikasi (Mode
-                Publik dan Mode Admin). Mendukung JPG, PNG, dan SVG.
-              </p>
-            </div>
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+            {/* Upload Logo Aplikasi */}
+            <section className="glass-panel rounded-3xl p-5 sm:p-6 space-y-5">
+              <div className="pb-4 border-b border-slate-200/70">
+                <h2 className="text-base font-bold text-slate-900">
+                  Upload &amp; Ganti Logo Aplikasi
+                </h2>
+                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                  Logo yang diunggah langsung diterapkan ke <strong>header aplikasi</strong>{' '}
+                  dan <strong>favicon tab browser</strong> secara otomatis.
+                </p>
+              </div>
 
-            <div className="flex flex-col sm:flex-row items-center gap-5">
-              <AppLogo
-                logoUrl={logoPreview || config.logoUrl}
-                alt={config.namaLembaga}
-                sizeClass="w-24 h-24"
-              />
-              <div className="space-y-3 flex-1 text-center sm:text-left">
-                <input
-                  ref={logoInputRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/svg+xml,.png,.jpg,.jpeg,.svg"
-                  onChange={handleSelectLogoFile}
-                  className="hidden"
+              <div className="flex flex-col sm:flex-row items-center gap-5">
+                <AppLogo
+                  logoUrl={effectiveLogoForDisplay}
+                  alt={config.namaLembaga}
+                  sizeClass="w-24 h-24"
                 />
-                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => logoInputRef.current?.click()}
-                    disabled={uploadingLogo}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <ImagePlus className="w-4 h-4 text-emerald-700" />
-                    Pilih File Logo
-                  </button>
-
-                  {(config.logoUrl || logoPreview) && (
+                <div className="space-y-3 flex-1 text-center sm:text-left">
+                  <input
+                    ref={logoInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/svg+xml,.png,.jpg,.jpeg,.svg"
+                    onChange={handleSelectLogoFile}
+                    className="hidden"
+                  />
+                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
                     <button
                       type="button"
-                      onClick={handleResetDefaultLogo}
+                      onClick={() => logoInputRef.current?.click()}
                       disabled={uploadingLogo}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      Ikon Bawaan
+                      <ImagePlus className="w-4 h-4 text-emerald-700" />
+                      Pilih File Logo
                     </button>
-                  )}
+
+                    {(config.logoUrl || logoPreview) && (
+                      <button
+                        type="button"
+                        onClick={handleResetDefaultLogo}
+                        disabled={uploadingLogo}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Ikon Bawaan
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    Disarankan rasio persegi (1:1) PNG transparan atau JPG resolusi jelas.
+                  </p>
                 </div>
-                <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Disarankan rasio persegi (1:1). Gambar otomatis dikompresi agar ringan.
+              </div>
+
+              {logoError && (
+                <p className="text-xs font-medium text-rose-700">{logoError}</p>
+              )}
+
+              {pendingLogoPayload && (
+                <div className="pt-3 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-xs text-slate-600 truncate max-w-full">
+                    Siap diterapkan: <strong>{pendingLogoPayload.fileName}</strong>
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingLogoPayload(null);
+                        setLogoPreview(config.logoUrl || '');
+                      }}
+                      disabled={uploadingLogo}
+                      className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCommitLogoUpload}
+                      disabled={uploadingLogo}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                    >
+                      {uploadingLogo ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Check className="w-4 h-4" />
+                      )}
+                      Simpan Logo &amp; Terapkan Favicon
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {/* Ubah Kode Akses Admin */}
+            <section className="glass-panel rounded-3xl p-5 sm:p-6 space-y-5">
+              <div className="pb-4 border-b border-slate-200/70">
+                <h2 className="text-base font-bold text-slate-900">
+                  Ubah Kode Akses Admin
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  Kode akses bawaan saat ini adalah titik (
+                  <span className="font-mono-tabular font-bold text-slate-800">.</span>).
+                  Anda dapat menggantinya kapan saja (minimal 1 karakter).
+                </p>
+              </div>
+
+              <form onSubmit={handleUpdatePasscodeSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Kode Akses Saat Ini
+                  </label>
+                  <input
+                    type="password"
+                    value={currentPasscode}
+                    onChange={(e) => setCurrentPasscode(e.target.value)}
+                    required
+                    placeholder="Masukkan kode akses aktif saat ini"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Kode Akses Baru
+                    </label>
+                    <input
+                      type="password"
+                      value={newPasscode}
+                      onChange={(e) => setNewPasscode(e.target.value)}
+                      required
+                      minLength={1}
+                      placeholder="Masukkan kode baru"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Ulangi Kode Baru
+                    </label>
+                    <input
+                      type="password"
+                      value={confirmPasscode}
+                      onChange={(e) => setConfirmPasscode(e.target.value)}
+                      required
+                      minLength={1}
+                      placeholder="Ketik ulang kode baru"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                    />
+                  </div>
+                </div>
+
+                {passcodeError && (
+                  <p className="text-xs font-medium text-rose-700">{passcodeError}</p>
+                )}
+
+                <div className="flex items-center justify-end">
+                  <button
+                    type="submit"
+                    disabled={savingPasscode}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {savingPasscode ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <KeyRound className="w-4 h-4" />
+                    )}
+                    Perbarui Kode Akses
+                  </button>
+                </div>
+              </form>
+            </section>
+          </div>
+
+          {/* Generator Favicon & Preview Link WhatsApp (Logo + Teks di Bawahnya) */}
+          <section className="glass-panel rounded-3xl p-5 sm:p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-4 border-b border-slate-200/70">
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <Share2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                  Generator Favicon &amp; Preview Link WhatsApp (Logo + Teks)
+                </h2>
+                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                  Favicon tab browser otomatis memakai logo Anda saat dibuka. Untuk{' '}
+                  <strong>Preview Link WhatsApp</strong> (yang dibaca server WhatsApp secara
+                  statis), unduh file <span className="font-mono-tabular">og-preview.jpg</span>{' '}
+                  &amp; <span className="font-mono-tabular">favicon.png</span> siap pakai dari
+                  logo Anda di bawah ini lalu unggah ke folder{' '}
+                  <span className="font-mono-tabular">public/</span> di GitHub.
                 </p>
               </div>
             </div>
 
-            {logoError && (
-              <p className="text-xs font-medium text-rose-700">{logoError}</p>
-            )}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Live Visual Preview Kartu WhatsApp (Rasio 1200x630 = 1.9:1) */}
+              <div className="lg:col-span-7 space-y-3">
+                <p className="text-xs font-semibold text-slate-700">
+                  Pratinjau Kartu Share Link WhatsApp (1200 × 630 px)
+                </p>
 
-            {pendingLogoPayload && (
-              <div className="pt-3 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-3">
-                <span className="text-xs text-slate-600 truncate max-w-full">
-                  Siap diterapkan: <strong>{pendingLogoPayload.fileName}</strong>
-                </span>
-                <div className="flex items-center gap-2">
+                <div className="rounded-2xl overflow-hidden border border-slate-200 shadow-sm bg-white">
+                  {/* Area Gambar OG 1200x630 */}
+                  <div className="relative aspect-[1200/630] w-full bg-gradient-to-br from-emerald-700 via-teal-600 to-sky-700 flex items-center justify-center p-4 sm:p-6 overflow-hidden">
+                    <div className="w-full h-full rounded-2xl bg-white/12 border border-white/25 flex flex-col items-center justify-center px-4 py-3 text-center">
+                      <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-white p-2 shadow-md flex items-center justify-center shrink-0">
+                        {effectiveLogoForDisplay ? (
+                          <img
+                            src={effectiveLogoForDisplay}
+                            alt="Logo preview WhatsApp"
+                            className="w-full h-full object-contain"
+                          />
+                        ) : (
+                          <span className="text-lg font-extrabold text-emerald-800">LD</span>
+                        )}
+                      </div>
+                      <p className="text-sm sm:text-lg font-bold text-white mt-3 leading-tight line-clamp-1">
+                        {waJudul || 'Sistem Manajemen Kafalah Dai'}
+                      </p>
+                      <p className="text-[11px] sm:text-xs font-medium text-emerald-50/95 mt-1 line-clamp-1">
+                        {waSubjudul || 'Lajnah Dai - DUWD · Transparansi Mutasi Rekening'}
+                      </p>
+                      <div className="w-24 h-px bg-white/30 my-2" />
+                      <p className="text-[10px] sm:text-[11px] font-mono-tabular text-sky-100 line-clamp-1">
+                        {waBarisBawah || 'kafalahdai.duwd.web.id'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Simulasi Footer Link WhatsApp + Preview Tab Favicon */}
+                  <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200/80 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 truncate">
+                        {waJudul || 'Sistem Manajemen Kafalah Dai'}
+                      </p>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        kafalahdai.duwd.web.id
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 pl-2 border-l border-slate-200">
+                      <div className="w-7 h-7 rounded-lg bg-white border border-slate-200 p-1 flex items-center justify-center">
+                        {effectiveLogoForDisplay ? (
+                          <img
+                            src={effectiveLogoForDisplay}
+                            alt="Preview favicon"
+                            className="w-full h-full object-contain"
+                          />
+                        ) : (
+                          <Globe className="w-4 h-4 text-emerald-700" />
+                        )}
+                      </div>
+                      <span className="text-[11px] font-semibold text-slate-600">
+                        Favicon
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Editor Teks di Bawah Logo + Tombol Unduh Aset */}
+              <div className="lg:col-span-5 space-y-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Judul Utama (di bawah logo)
+                  </label>
+                  <input
+                    type="text"
+                    value={waJudul}
+                    onChange={(e) => setWaJudul(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Subjudul Lembaga
+                  </label>
+                  <input
+                    type="text"
+                    value={waSubjudul}
+                    onChange={(e) => setWaSubjudul(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Baris Domain / Rekening
+                  </label>
+                  <input
+                    type="text"
+                    value={waBarisBawah}
+                    onChange={(e) => setWaBarisBawah(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-mono-tabular text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5 pt-1">
                   <button
                     type="button"
-                    onClick={() => {
-                      setPendingLogoPayload(null);
-                      setLogoPreview(config.logoUrl || '');
-                    }}
-                    disabled={uploadingLogo}
-                    className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
+                    disabled={exportingAsset !== null}
+                    onClick={() => void handleDownloadWaPreviewJpg()}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-60 transition-colors cursor-pointer"
                   >
-                    Batal
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleCommitLogoUpload}
-                    disabled={uploadingLogo}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-60 cursor-pointer whitespace-nowrap"
-                  >
-                    {uploadingLogo ? (
+                    {exportingAsset === 'wa' ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
                     ) : (
-                      <Check className="w-4 h-4" />
+                      <Download className="w-4 h-4" />
                     )}
-                    Simpan Logo
+                    Unduh og-preview.jpg (Preview WA)
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={exportingAsset !== null}
+                    onClick={() => void handleDownloadFaviconPng()}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-800 text-xs font-semibold hover:bg-slate-50 disabled:opacity-60 transition-colors cursor-pointer"
+                  >
+                    {exportingAsset === 'favicon' ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Download className="w-4 h-4 text-emerald-700" />
+                    )}
+                    Unduh favicon.png (Ikon Tab Browser)
                   </button>
                 </div>
-              </div>
-            )}
-          </section>
 
-          <section className="glass-panel rounded-3xl p-5 sm:p-6 space-y-5">
-            <div className="pb-4 border-b border-slate-200/70">
-              <h2 className="text-base font-bold text-slate-900">
-                Ubah Kode Akses Admin
-              </h2>
-              <p className="text-xs text-slate-500 mt-1">
-                Kode akses bawaan saat ini adalah titik (
-                <span className="font-mono-tabular font-bold text-slate-800">.</span>).
-                Anda dapat menggantinya kapan saja (minimal 1 karakter).
-              </p>
+                {exportNote && (
+                  <p className="text-[11px] font-medium text-emerald-800 bg-emerald-50/80 border border-emerald-200/80 rounded-xl p-3 leading-relaxed">
+                    {exportNote}
+                  </p>
+                )}
+              </div>
             </div>
-
-            <form onSubmit={handleUpdatePasscodeSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Kode Akses Saat Ini
-                </label>
-                <input
-                  type="password"
-                  value={currentPasscode}
-                  onChange={(e) => setCurrentPasscode(e.target.value)}
-                  required
-                  placeholder="Masukkan kode akses aktif saat ini"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Kode Akses Baru
-                  </label>
-                  <input
-                    type="password"
-                    value={newPasscode}
-                    onChange={(e) => setNewPasscode(e.target.value)}
-                    required
-                    minLength={1}
-                    placeholder="Masukkan kode baru"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Ulangi Kode Baru
-                  </label>
-                  <input
-                    type="password"
-                    value={confirmPasscode}
-                    onChange={(e) => setConfirmPasscode(e.target.value)}
-                    required
-                    minLength={1}
-                    placeholder="Ketik ulang kode baru"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
-                  />
-                </div>
-              </div>
-
-              {passcodeError && (
-                <p className="text-xs font-medium text-rose-700">{passcodeError}</p>
-              )}
-
-              <div className="flex items-center justify-end">
-                <button
-                  type="submit"
-                  disabled={savingPasscode}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  {savingPasscode ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <KeyRound className="w-4 h-4" />
-                  )}
-                  Perbarui Kode Akses
-                </button>
-              </div>
-            </form>
           </section>
         </div>
       )}
@@ -1033,12 +1265,8 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                 Kode Backend Google Apps Script (Code.gs)
               </h2>
               <p className="text-xs text-slate-500 mt-1">
-                Lengkap {codeGsLineCount} baris — sudah terisi Folder Drive{' '}
-                <span className="font-mono-tabular text-slate-700">
-                  1i4615Lg-hSGi8Fn4SdqmG9jJt2tl9yzZ
-                </span>{' '}
-                dan Kode Akses{' '}
-                <span className="font-mono-tabular font-bold text-slate-800">.</span>.
+                Lengkap {codeGsLineCount} baris — sudah mendukung simpan batch latar belakang,
+                kolom keterangan, 4 kategori kebutuhan kafalah, dan opsi duplikat.
               </p>
             </div>
 
@@ -1072,12 +1300,11 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
           </div>
 
           <div className="px-5 sm:px-6 py-3.5 bg-emerald-50/60 border-b border-slate-200/70 text-xs text-slate-700 leading-relaxed">
-            <strong>Langkah singkat setelah menyalin:</strong> Tempel di editor Apps
-            Script → Simpan (<span className="font-mono-tabular">Ctrl+S</span>) →
-            Jalankan fungsi <span className="font-mono-tabular font-semibold">setupDatabase</span>{' '}
-            dan <span className="font-mono-tabular font-semibold">syncDefaultSettings</span> →
-            klik <strong>Terapkan → Kelola deployment → Edit (ikon pensil) → Versi baru → Terapkan</strong>{' '}
-            agar URL Web App tetap sama.
+            <strong>Langkah pembaruan Apps Script:</strong> Tempel di editor Apps Script →
+            Simpan (<span className="font-mono-tabular">Ctrl+S</span>) → Jalankan fungsi{' '}
+            <span className="font-mono-tabular font-semibold">setupDatabase</span> (aman,
+            otomatis menambah kolom baru tanpa menghapus data lama) → klik{' '}
+            <strong>Terapkan → Kelola deployment → Edit → Versi baru → Terapkan</strong>.
           </div>
 
           <div className="bg-slate-950 text-slate-100 p-4 sm:p-5 overflow-auto max-h-[540px]">

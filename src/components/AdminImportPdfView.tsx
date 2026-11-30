@@ -1,10 +1,12 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDownLeft,
   ArrowRight,
   ArrowUpRight,
   CheckCircle2,
   CloudUpload,
+  CopyCheck,
   ExternalLink,
   FileSpreadsheet,
   FileText,
@@ -14,6 +16,7 @@ import {
   ShieldAlert,
   Upload,
 } from 'lucide-react';
+import type { DuplicateCheckItemResult } from '../services/apiService';
 import type {
   AppConfigData,
   LogUploadPdf,
@@ -37,7 +40,7 @@ interface AdminImportPdfViewProps {
     totalChecked: number;
     newCount: number;
     duplicateCount: number;
-    duplicateIds: Set<string>;
+    items: DuplicateCheckItemResult[];
   }>;
   onImportBatch: (params: {
     transactions: ParsedBsiTransaction[];
@@ -49,6 +52,7 @@ interface AdminImportPdfViewProps {
     totalTerbaca: number;
     transaksiBaru: number;
     transaksiDuplikat: number;
+    duplikatDisimpan?: number;
     namaFileDrive: string;
     linkDrive: string;
   }>;
@@ -74,64 +78,102 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
   const [totalPages, setTotalPages] = useState<number>(0);
   const [detectedAccount, setDetectedAccount] = useState<string>('');
   const [parsedRows, setParsedRows] = useState<ParsedBsiTransaction[]>([]);
-  const [stats, setStats] = useState<{
-    total: number;
-    baru: number;
-    duplikat: number;
-  }>({ total: 0, baru: 0, duplikat: 0 });
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'NEW' | 'DUP'>('ALL');
+
+  // Konfirmasi duplikat: apakah admin sudah memilih keputusan untuk baris duplikat
+  const [dupDecisionConfirmed, setDupDecisionConfirmed] = useState<boolean>(false);
+  const [dupConfirmModalOpen, setDupConfirmModalOpen] = useState<boolean>(false);
+
   const [lastSuccessArchive, setLastSuccessArchive] = useState<{
     namaFileDrive: string;
     transaksiBaru: number;
     transaksiDuplikat: number;
+    duplikatDisimpan: number;
     linkDrive: string;
   } | null>(null);
 
-  // Ringkasan langsung Debit, Kredit, dan Total (jumlah transaksi & nominal) dari hasil baca PDF
+  // Ringkasan langsung Debit, Kredit, Total & Duplikat berdasarkan pilihan aksi admin saat ini
   const pdfSummary = useMemo(() => {
     let crCountAll = 0;
     let crAmountAll = 0;
     let dbCountAll = 0;
     let dbAmountAll = 0;
 
-    let crCountNew = 0;
-    let crAmountNew = 0;
-    let dbCountNew = 0;
-    let dbAmountNew = 0;
+    let crCountToSave = 0;
+    let crAmountToSave = 0;
+    let dbCountToSave = 0;
+    let dbAmountToSave = 0;
+
+    let dupTotal = 0;
+    let dupKeepBoth = 0;
+    let dupSkip = 0;
+    let pureNewCount = 0;
 
     for (const tx of parsedRows) {
+      const willSave = !tx.isDuplicate || Boolean(tx.forceKeepDuplicate);
+
+      if (tx.isDuplicate) {
+        dupTotal++;
+        if (tx.forceKeepDuplicate) dupKeepBoth++;
+        else dupSkip++;
+      } else {
+        pureNewCount++;
+      }
+
       if (tx.tipe === 'CR') {
         crCountAll++;
         crAmountAll += tx.nominal;
-        if (!tx.isDuplicate) {
-          crCountNew++;
-          crAmountNew += tx.nominal;
+        if (willSave) {
+          crCountToSave++;
+          crAmountToSave += tx.nominal;
         }
       } else {
         dbCountAll++;
         dbAmountAll += tx.nominal;
-        if (!tx.isDuplicate) {
-          dbCountNew++;
-          dbAmountNew += tx.nominal;
+        if (willSave) {
+          dbCountToSave++;
+          dbAmountToSave += tx.nominal;
         }
       }
     }
 
     return {
       totalCountAll: parsedRows.length,
-      totalCountNew: crCountNew + dbCountNew,
+      pureNewCount,
+      dupTotal,
+      dupKeepBoth,
+      dupSkip,
+      totalCountToSave: crCountToSave + dbCountToSave,
       crCountAll,
       crAmountAll,
       dbCountAll,
       dbAmountAll,
-      crCountNew,
-      crAmountNew,
-      dbCountNew,
-      dbAmountNew,
+      crCountToSave,
+      crAmountToSave,
+      dbCountToSave,
+      dbAmountToSave,
       netAll: crAmountAll - dbAmountAll,
-      netNew: crAmountNew - dbAmountNew,
+      netToSave: crAmountToSave - dbAmountToSave,
     };
   }, [parsedRows]);
+
+  const applyAllDuplicateAction = (keepBoth: boolean) => {
+    setParsedRows((prev) =>
+      prev.map((row) =>
+        row.isDuplicate ? { ...row, forceKeepDuplicate: keepBoth } : row
+      )
+    );
+    setDupDecisionConfirmed(true);
+  };
+
+  const toggleSingleDuplicateAction = (rowIndex: number, keepBoth: boolean) => {
+    setParsedRows((prev) =>
+      prev.map((row, idx) =>
+        idx === rowIndex ? { ...row, forceKeepDuplicate: keepBoth } : row
+      )
+    );
+    setDupDecisionConfirmed(true);
+  };
 
   const processPdfFile = async (file: File) => {
     if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
@@ -143,6 +185,8 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
     setLastSuccessArchive(null);
     setExtracting(true);
     setSelectedFile(file);
+    setDupDecisionConfirmed(false);
+    setDupConfirmModalOpen(false);
 
     try {
       const [extraction, base64] = await Promise.all([
@@ -159,7 +203,6 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
 
       if (extraction.transactions.length === 0) {
         setParsedRows([]);
-        setStats({ total: 0, baru: 0, duplikat: 0 });
         setErrorMsg(
           'Tidak ditemukan baris transaksi BSI yang valid pada PDF ini. Pastikan PDF merupakan rekening koran digital (bukan hasil scan gambar).'
         );
@@ -167,17 +210,22 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
       }
 
       const dupResult = await onCheckDuplicates(extraction.transactions);
-      const annotated = extraction.transactions.map((tx) => ({
-        ...tx,
-        isDuplicate: dupResult.duplicateIds.has(tx.txId),
-      }));
+      const dupMapByIndex = new Map<number, DuplicateCheckItemResult>();
+      dupResult.items.forEach((it) => dupMapByIndex.set(it.index, it));
+
+      const annotated = extraction.transactions.map((tx, idx) => {
+        const match = dupMapByIndex.get(idx);
+        const isDup = Boolean(match?.isDuplicate);
+        return {
+          ...tx,
+          isDuplicate: isDup,
+          duplicateSource: match?.duplicateSource,
+          forceKeepDuplicate: false,
+        };
+      });
 
       setParsedRows(annotated);
-      setStats({
-        total: dupResult.totalChecked,
-        baru: dupResult.newCount,
-        duplikat: dupResult.duplicateCount,
-      });
+      setDupDecisionConfirmed(dupResult.duplicateCount === 0);
       setFilterStatus('ALL');
     } catch (err) {
       setErrorMsg(
@@ -186,7 +234,6 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
           : 'Gagal mengekstrak isi PDF mutasi rekening BSI.'
       );
       setParsedRows([]);
-      setStats({ total: 0, baru: 0, duplikat: 0 });
     } finally {
       setExtracting(false);
     }
@@ -209,15 +256,17 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
     }
   };
 
-  const handleConfirmImport = async () => {
-    if (!selectedFile || parsedRows.length === 0) return;
+  const executeImport = async (rowsOverride?: ParsedBsiTransaction[]) => {
+    const rowsToProcess = rowsOverride ?? parsedRows;
+    if (!selectedFile || rowsToProcess.length === 0) return;
 
     setImporting(true);
+    setDupConfirmModalOpen(false);
     setErrorMsg('');
     try {
       const res = await onImportBatch({
-        transactions: parsedRows,
-        periodeMutasi: periodeMutasi || parsedRows[0].periode,
+        transactions: rowsToProcess,
+        periodeMutasi: periodeMutasi || rowsToProcess[0].periode,
         originalFileName: selectedFile.name,
         pdfBase64,
         driveFolderId: config.driveFolderId,
@@ -227,13 +276,14 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
         namaFileDrive: res.namaFileDrive,
         transaksiBaru: res.transaksiBaru,
         transaksiDuplikat: res.transaksiDuplikat,
+        duplikatDisimpan: res.duplikatDisimpan ?? 0,
         linkDrive: res.linkDrive,
       });
 
       setSelectedFile(null);
       setPdfBase64('');
       setParsedRows([]);
-      setStats({ total: 0, baru: 0, duplikat: 0 });
+      setDupDecisionConfirmed(false);
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Gagal menyimpan hasil import ke backend.'
@@ -243,11 +293,23 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
     }
   };
 
-  const visiblePreviewRows = parsedRows.filter((row) => {
-    if (filterStatus === 'NEW') return !row.isDuplicate;
-    if (filterStatus === 'DUP') return Boolean(row.isDuplicate);
-    return true;
-  });
+  const handleClickSaveButton = () => {
+    if (!selectedFile || parsedRows.length === 0) return;
+    // Jika ditemukan duplikat dan admin belum memilih tindakan secara eksplisit, munculkan modal konfirmasi
+    if (pdfSummary.dupTotal > 0 && !dupDecisionConfirmed) {
+      setDupConfirmModalOpen(true);
+      return;
+    }
+    void executeImport();
+  };
+
+  const visiblePreviewRows = parsedRows
+    .map((row, originalIndex) => ({ row, originalIndex }))
+    .filter(({ row }) => {
+      if (filterStatus === 'NEW') return !row.isDuplicate;
+      if (filterStatus === 'DUP') return Boolean(row.isDuplicate);
+      return true;
+    });
 
   const cleanNoRek = (config.noRekeningBsi || '7777767407').replace(/[^0-9A-Za-z]/g, '');
   const archivePreviewName = `Mutasi_BSI_${cleanNoRek}_${periodeMutasi || 'YYYY-MM'}_YYYYMMDD_HHmmss.pdf`;
@@ -263,7 +325,7 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
             </h1>
             <p className="text-xs text-slate-500 mt-1">
               Otomatis membaca jumlah transaksi &amp; nominal Debit, Kredit, serta Total,
-              mencegah duplikasi via Tx_ID, dan mengarsipkan PDF ke Google Drive.
+              menandai data duplikat untuk dikonfirmasi, dan mengarsipkan PDF ke Google Drive.
             </p>
           </div>
           <div className="text-xs text-slate-500 font-mono-tabular whitespace-nowrap shrink-0">
@@ -290,7 +352,7 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
           className={`mt-5 rounded-2xl border-2 border-dashed p-6 sm:p-8 text-center transition-colors cursor-pointer ${
             dragging
               ? 'border-emerald-600 bg-emerald-50/70'
-              : 'border-slate-300/90 bg-white/60 hover:border-emerald-500 hover:bg-emerald-50/30'
+              : 'border-slate-300/90 bg-white/70 hover:border-emerald-500 hover:bg-emerald-50/30'
           }`}
         >
           <input
@@ -306,7 +368,7 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
               <Loader2 className="w-8 h-8 text-emerald-700 animate-spin" />
               <div>
                 <p className="text-sm font-bold text-slate-900">
-                  Mengekstrak transaksi &amp; menghitung ringkasan Debit/Kredit...
+                  Mengekstrak transaksi &amp; memeriksa duplikasi...
                 </p>
                 <p className="text-xs text-slate-500 mt-1">
                   Membaca koordinat kolom Tanggal, Referensi FT, Uraian, Nominal, dan Saldo.
@@ -347,8 +409,16 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
                 <p className="font-bold text-sm">Import &amp; Arsip Berhasil Disimpan</p>
                 <p className="tabular-nums">
                   <strong>{formatNumberId(lastSuccessArchive.transaksiBaru)}</strong> transaksi
-                  baru masuk berstatus <strong>Belum Diverifikasi</strong> ·{' '}
-                  <strong>{formatNumberId(lastSuccessArchive.transaksiDuplikat)}</strong>{' '}
+                  disimpan berstatus <strong>Belum Diverifikasi</strong>
+                  {lastSuccessArchive.duplikatDisimpan > 0 && (
+                    <>
+                      {' '}
+                      (termasuk{' '}
+                      <strong>{formatNumberId(lastSuccessArchive.duplikatDisimpan)}</strong>{' '}
+                      duplikat disimpan keduanya)
+                    </>
+                  )}{' '}
+                  · <strong>{formatNumberId(lastSuccessArchive.transaksiDuplikat)}</strong>{' '}
                   duplikat dilewati.
                 </p>
                 <p className="font-mono-tabular text-emerald-800 break-all">
@@ -383,7 +453,7 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
         )}
       </section>
 
-      {/* PANEL RINGKASAN HASIL BACA PDF (DEBIT, KREDIT & TOTAL — JUMLAH & NOMINAL) */}
+      {/* PANEL RINGKASAN HASIL BACA PDF + KONFIRMASI DUPLIKAT */}
       {parsedRows.length > 0 && selectedFile && (
         <section className="glass-panel rounded-3xl overflow-hidden">
           <div className="p-5 sm:p-6 border-b border-slate-200/70 space-y-5">
@@ -404,7 +474,7 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
                   )}
                 </div>
                 <h2 className="text-lg font-bold text-slate-900">
-                  Ringkasan Baca PDF &amp; Cek Duplikasi
+                  Ringkasan Baca PDF &amp; Konfirmasi Duplikasi
                 </h2>
               </div>
 
@@ -424,7 +494,7 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
                   onClick={() => {
                     setSelectedFile(null);
                     setParsedRows([]);
-                    setStats({ total: 0, baru: 0, duplikat: 0 });
+                    setDupDecisionConfirmed(false);
                   }}
                   disabled={importing}
                   className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
@@ -434,7 +504,7 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
 
                 <button
                   type="button"
-                  onClick={handleConfirmImport}
+                  onClick={handleClickSaveButton}
                   disabled={importing}
                   className="inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
                 >
@@ -446,12 +516,68 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
                   ) : (
                     <>
                       <CloudUpload className="w-4 h-4" />
-                      Simpan {formatNumberId(stats.baru)} Baru &amp; Arsipkan PDF
+                      Simpan {formatNumberId(pdfSummary.totalCountToSave)} Transaksi &amp; Arsipkan PDF
                     </>
                   )}
                 </button>
               </div>
             </div>
+
+            {/* Banner Konfirmasi Data Duplikat (Jika Ditemukan Duplikat) */}
+            {pdfSummary.dupTotal > 0 && (
+              <div className="rounded-2xl bg-amber-50 border border-amber-300/80 p-4 space-y-3">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                  <div className="min-w-0 text-xs text-amber-950 space-y-1">
+                    <p className="font-bold text-sm">
+                      Ditemukan {formatNumberId(pdfSummary.dupTotal)} Data Duplikat — Pilih Tindakan
+                    </p>
+                    <p className="leading-relaxed">
+                      Anda dapat memilih langsung secara massal di bawah ini, atau mengatur
+                      masing-masing baris duplikat pada tabel (apakah{' '}
+                      <strong>Ambil Salah Satu Saja / Lewati</strong> atau{' '}
+                      <strong>Simpan Keduanya</strong>).
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => applyAllDuplicateAction(false)}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      dupDecisionConfirmed && pdfSummary.dupKeepBoth === 0
+                        ? 'bg-emerald-700 text-white'
+                        : 'bg-white border border-amber-300 text-slate-800 hover:bg-amber-100/60'
+                    }`}
+                  >
+                    <CopyCheck className="w-3.5 h-3.5" />
+                    Ambil Salah Satu Saja (Lewati {formatNumberId(pdfSummary.dupTotal)} Duplikat)
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => applyAllDuplicateAction(true)}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      dupDecisionConfirmed && pdfSummary.dupKeepBoth === pdfSummary.dupTotal
+                        ? 'bg-amber-700 text-white'
+                        : 'bg-white border border-amber-300 text-slate-800 hover:bg-amber-100/60'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Simpan Keduanya (Tetap Simpan {formatNumberId(pdfSummary.dupTotal)} Duplikat)
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setFilterStatus('DUP')}
+                    className="px-3 py-2 rounded-xl text-xs font-semibold text-amber-900 hover:underline cursor-pointer whitespace-nowrap"
+                  >
+                    Tinjau Hanya Duplikat ({formatNumberId(pdfSummary.dupTotal)})
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* 3 Kolom Ringkasan Langsung Debit, Kredit, Total */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-3 border-t border-slate-200/70 divide-y md:divide-y-0 md:divide-x divide-slate-200/70">
@@ -469,10 +595,10 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
                   {formatRupiah(pdfSummary.crAmountAll)}
                 </p>
                 <p className="text-[11px] text-slate-500 tabular-nums">
-                  Baru masuk:{' '}
+                  Akan disimpan:{' '}
                   <strong className="text-emerald-700">
-                    {formatNumberId(pdfSummary.crCountNew)} tx (
-                    {formatRupiah(pdfSummary.crAmountNew)})
+                    {formatNumberId(pdfSummary.crCountToSave)} tx (
+                    {formatRupiah(pdfSummary.crAmountToSave)})
                   </strong>
                 </p>
               </div>
@@ -491,10 +617,10 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
                   {formatRupiah(pdfSummary.dbAmountAll)}
                 </p>
                 <p className="text-[11px] text-slate-500 tabular-nums">
-                  Baru masuk:{' '}
+                  Akan disimpan:{' '}
                   <strong className="text-sky-800">
-                    {formatNumberId(pdfSummary.dbCountNew)} tx (
-                    {formatRupiah(pdfSummary.dbAmountNew)})
+                    {formatNumberId(pdfSummary.dbCountToSave)} tx (
+                    {formatRupiah(pdfSummary.dbAmountToSave)})
                   </strong>
                 </p>
               </div>
@@ -517,27 +643,26 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
                   {formatRupiah(pdfSummary.netAll)}
                 </p>
                 <p className="text-[11px] text-slate-500 tabular-nums">
-                  Baru:{' '}
+                  Akan disimpan:{' '}
                   <strong className="text-emerald-700">
-                    {formatNumberId(stats.baru)}
+                    {formatNumberId(pdfSummary.totalCountToSave)}
                   </strong>{' '}
-                  · Duplikat dilewati:{' '}
+                  · Dilewati:{' '}
                   <strong className="text-amber-700">
-                    {formatNumberId(stats.duplikat)}
+                    {formatNumberId(pdfSummary.dupSkip)}
                   </strong>
                 </p>
               </div>
             </div>
 
             {/* Pengingat Alur Verifikasi Admin */}
-            <div className="rounded-xl bg-amber-50/80 border border-amber-200/80 px-4 py-3 flex items-start gap-2.5 text-xs text-amber-950">
-              <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-4 py-3 flex items-start gap-2.5 text-xs text-slate-700">
+              <ShieldAlert className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
               <p className="leading-relaxed">
-                Seluruh <strong>{formatNumberId(stats.baru)} transaksi baru</strong> akan
-                disimpan terlebih dahulu dengan status <strong>Belum Diverifikasi</strong>{' '}
-                sehingga <strong>belum tampil di halaman Publik</strong>. Setelah admin
-                memilih kategorinya di menu <strong>Verifikasi &amp; Transaksi</strong>,
-                data otomatis terverifikasi dan tampil ke publik.
+                Seluruh <strong>{formatNumberId(pdfSummary.totalCountToSave)} transaksi</strong>{' '}
+                yang disimpan akan masuk berstatus <strong>Belum Diverifikasi</strong>{' '}
+                (belum tampil di Publik) sampai Admin memilih kategorinya di menu{' '}
+                <strong>Verifikasi</strong>.
               </p>
             </div>
 
@@ -546,9 +671,9 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
               <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200/70">
                 {(
                   [
-                    { key: 'ALL', label: `Semua (${stats.total})` },
-                    { key: 'NEW', label: `Baru (${stats.baru})` },
-                    { key: 'DUP', label: `Duplikat (${stats.duplikat})` },
+                    { key: 'ALL', label: `Semua (${pdfSummary.totalCountAll})` },
+                    { key: 'NEW', label: `Baru (${pdfSummary.pureNewCount})` },
+                    { key: 'DUP', label: `Duplikat (${pdfSummary.dupTotal})` },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -568,11 +693,11 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
             </div>
           </div>
 
-          <div className="overflow-x-auto max-h-[460px]">
+          <div className="overflow-x-auto max-h-[480px]">
             <table className="w-full text-left border-collapse">
-              <thead className="sticky top-0 bg-slate-50/95 backdrop-blur-sm border-b border-slate-200/80 text-[11px] font-semibold text-slate-500">
+              <thead className="sticky top-0 bg-slate-50 border-b border-slate-200/80 text-[11px] font-semibold text-slate-500">
                 <tr>
-                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">Status &amp; Tindakan</th>
                   <th className="py-3 px-4">Tanggal &amp; Jam</th>
                   <th className="py-3 px-4">FT / Referensi</th>
                   <th className="py-3 px-4">Deskripsi</th>
@@ -582,44 +707,66 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/60 text-xs">
-                {visiblePreviewRows.map((tx, idx) => (
+                {visiblePreviewRows.map(({ row: tx, originalIndex }) => (
                   <tr
-                    key={`${tx.txId}-${idx}`}
+                    key={`${tx.txId}-${originalIndex}`}
                     className={
                       tx.isDuplicate
-                        ? 'bg-amber-50/40 text-slate-500'
+                        ? tx.forceKeepDuplicate
+                          ? 'bg-emerald-50/45'
+                          : 'bg-amber-50/55 text-slate-600'
                         : 'hover:bg-emerald-50/30'
                     }
                   >
-                    <td className="py-3 px-4 whitespace-nowrap font-bold">
+                    <td className="py-3 px-4 whitespace-nowrap align-top">
                       {tx.isDuplicate ? (
-                        <span className="text-amber-700">DUPLIKAT</span>
+                        <div className="space-y-1.5">
+                          <div className="font-bold text-amber-800">
+                            {tx.duplicateSource === 'pdf'
+                              ? 'DUPLIKAT · DI PDF'
+                              : 'DUPLIKAT · DATABASE'}
+                          </div>
+                          <select
+                            value={tx.forceKeepDuplicate ? 'keep' : 'skip'}
+                            onChange={(e) =>
+                              toggleSingleDuplicateAction(
+                                originalIndex,
+                                e.target.value === 'keep'
+                              )
+                            }
+                            aria-label="Pilih tindakan duplikat"
+                            className="px-2 py-1 rounded-lg bg-white border border-amber-300 text-[11px] font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                          >
+                            <option value="skip">Ambil Salah Satu (Lewati)</option>
+                            <option value="keep">Simpan Keduanya</option>
+                          </select>
+                        </div>
                       ) : (
-                        <span className="text-emerald-700">BARU</span>
+                        <span className="font-bold text-emerald-700">BARU</span>
                       )}
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap font-mono-tabular">
+                    <td className="py-3 px-4 whitespace-nowrap font-mono-tabular align-top">
                       <div>{formatTanggalDisplay(tx.tanggal)}</div>
                       <div className="text-[11px] text-slate-400">{tx.jam}</div>
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap font-mono-tabular text-slate-600">
+                    <td className="py-3 px-4 whitespace-nowrap font-mono-tabular text-slate-600 align-top">
                       {tx.ftNumber || 'Non-FT'}
                     </td>
-                    <td className="py-3 px-4 max-w-md">
+                    <td className="py-3 px-4 max-w-md align-top">
                       <p className="text-slate-800 leading-snug">{tx.deskripsi}</p>
                       <p className="text-[10px] text-slate-400 font-mono-tabular mt-0.5 truncate max-w-xs">
                         ID: {tx.txId}
                       </p>
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap font-bold font-mono-tabular">
+                    <td className="py-3 px-4 text-right whitespace-nowrap font-bold font-mono-tabular align-top">
                       <span className={tx.tipe === 'CR' ? 'text-emerald-700' : 'text-sky-700'}>
                         {tx.tipe}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap font-mono-tabular font-bold text-slate-900">
+                    <td className="py-3 px-4 text-right whitespace-nowrap font-mono-tabular font-bold text-slate-900 align-top">
                       {formatRupiah(tx.nominal)}
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap font-mono-tabular text-slate-600">
+                    <td className="py-3 px-4 text-right whitespace-nowrap font-mono-tabular text-slate-600 align-top">
                       {formatRupiah(tx.saldo)}
                     </td>
                   </tr>
@@ -657,8 +804,8 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
                   <th className="py-3 px-4">Periode</th>
                   <th className="py-3 px-4">Nama File Arsip Drive</th>
                   <th className="py-3 px-4 text-right">Terbaca</th>
-                  <th className="py-3 px-4 text-right">Baru</th>
-                  <th className="py-3 px-4 text-right">Duplikat</th>
+                  <th className="py-3 px-4 text-right">Disimpan</th>
+                  <th className="py-3 px-4 text-right">Dilewati</th>
                   <th className="py-3 px-5 text-right">Arsip</th>
                 </tr>
               </thead>
@@ -717,16 +864,100 @@ export const AdminImportPdfView: React.FC<AdminImportPdfViewProps> = ({
       <section className="glass-panel rounded-2xl px-5 py-4 flex items-start gap-3 text-xs text-slate-600">
         <RefreshCw className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
         <p className="leading-relaxed">
-          <strong className="text-slate-800">Pencegahan Duplikasi Presisi:</strong> Setiap
-          baris mutasi diberi identitas unik{' '}
+          <strong className="text-slate-800">Kontrol Duplikasi Fleksibel:</strong> Setiap baris
+          mutasi diidentifikasi dengan{' '}
           <span className="font-mono-tabular text-slate-800">
             Tanggal|Jam|FT_Number|Tipe|Nominal|Saldo
           </span>
-          . Jika satu <span className="font-mono-tabular">FT_Number</span> muncul dua kali
-          pada detik yang sama (misalnya transfer utama dan biaya e-Banking Rp 6.500),
-          keduanya tetap tersimpan terpisah dan tidak terhapus saat impor ulang.
+          . Apabila ditemukan transaksi identik (di database maupun di dalam file PDF), sistem
+          menandainya dan meminta konfirmasi Anda apakah ingin{' '}
+          <strong>mengambil salah satu saja</strong> atau{' '}
+          <strong>menyimpan keduanya</strong>.
         </p>
       </section>
+
+      {/* Modal Konfirmasi Duplikat Sebelum Simpan */}
+      {dupConfirmModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="glass-panel rounded-3xl max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Konfirmasi {formatNumberId(pdfSummary.dupTotal)} Data Duplikat
+                </h3>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  Terdapat <strong>{formatNumberId(pdfSummary.dupTotal)}</strong> baris yang
+                  identik dengan data yang sudah ada atau muncul ganda di PDF ini. Bagaimana
+                  Anda ingin menyimpannya?
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const nextRows = parsedRows.map((r) =>
+                    r.isDuplicate ? { ...r, forceKeepDuplicate: false } : r
+                  );
+                  setParsedRows(nextRows);
+                  setDupDecisionConfirmed(true);
+                  void executeImport(nextRows);
+                }}
+                className="w-full text-left px-4 py-3 rounded-2xl bg-emerald-700 text-white hover:bg-emerald-800 transition-colors cursor-pointer"
+              >
+                <p className="text-xs font-bold">
+                  1. Ambil Salah Satu Saja (Lewati {formatNumberId(pdfSummary.dupTotal)} Duplikat)
+                </p>
+                <p className="text-[11px] text-emerald-100 mt-0.5">
+                  Hanya menyimpan {formatNumberId(pdfSummary.pureNewCount)} transaksi baru agar
+                  tidak terjadi pencatatan ganda.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const nextRows = parsedRows.map((r) =>
+                    r.isDuplicate ? { ...r, forceKeepDuplicate: true } : r
+                  );
+                  setParsedRows(nextRows);
+                  setDupDecisionConfirmed(true);
+                  void executeImport(nextRows);
+                }}
+                className="w-full text-left px-4 py-3 rounded-2xl bg-amber-600 text-white hover:bg-amber-700 transition-colors cursor-pointer"
+              >
+                <p className="text-xs font-bold">
+                  2. Simpan Keduanya (Simpan Semua {formatNumberId(pdfSummary.totalCountAll)} Baris)
+                </p>
+                <p className="text-[11px] text-amber-100 mt-0.5">
+                  Tetap menyimpan seluruh baris duplikat sebagai transaksi terpisah.
+                </p>
+              </button>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setDupConfirmModalOpen(false);
+                  setFilterStatus('DUP');
+                }}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Tinjau Baris Duplikat Dulu
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
