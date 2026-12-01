@@ -12,6 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useTabPersistentState } from '../hooks/useTabPersistentState';
+import { useSmoothScrollStabilizer } from '../hooks/useSmoothScrollStabilizer';
 import {
   CollapsibleFilterPanel,
   buildKategoriCheckboxOptions,
@@ -115,6 +116,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     'admin-dashboard:sortBy',
     'amount-desc'
   );
+
+  const filterStabilityKey = `${selectedPeriode}|${verifFilter}|${tipeFilter}|${selectedSumberList.join(',')}|${selectedKategoriList.join(',')}|${deferredSearch}|${sortBy}`;
+  const { outerRef, contentRef } = useSmoothScrollStabilizer(filterStabilityKey, !loading);
 
   const categoryColorMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -465,7 +469,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   }
 
   return (
-    <div className="space-y-5 sm:space-y-6">
+    <div ref={outerRef} className="[overflow-anchor:none]">
+      <div ref={contentRef} className="space-y-5 sm:space-y-6">
       {/* Banner Header Beranda Admin */}
       <section className="glass-emerald-hero glossy-sheen z-20 rounded-3xl p-5 sm:p-7 text-white">
         <div className="relative z-20 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -866,7 +871,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       {/* Rekap 3 Kolom Interaktif: 1) Dana Masuk per Kategori, 2) Dana Masuk per Sumber, 3) Dana Keluar per Kategori */}
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
         {/* Panel 1: Dana Masuk per Kategori */}
-        <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col min-w-0">
+        <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col min-w-0 min-h-[260px]">
           <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200/70">
             <div className="min-w-0">
               <h2 className="text-base font-bold text-slate-900">
@@ -932,7 +937,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         </div>
 
         {/* Panel 2: Dana Masuk per Sumber Dana */}
-        <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col min-w-0">
+        <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col min-w-0 min-h-[260px]">
           <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200/70">
             <div className="min-w-0">
               <h2 className="text-base font-bold text-slate-900">
@@ -992,7 +997,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         </div>
 
         {/* Panel 3: Dana Keluar per Kategori */}
-        <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col min-w-0">
+        <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col min-w-0 min-h-[260px]">
           <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200/70">
             <div className="min-w-0">
               <h2 className="text-base font-bold text-slate-900">
@@ -1057,6 +1062,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           )}
         </div>
       </section>
+      </div>
     </div>
   );
 };

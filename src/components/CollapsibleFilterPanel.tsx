@@ -126,7 +126,7 @@ export const CollapsibleFilterPanel: React.FC<CollapsibleFilterPanelProps> = ({
   };
 
   return (
-    <div className="glass-panel rounded-2xl p-3.5 sm:p-4 space-y-3">
+    <div className="glass-panel rounded-2xl p-3.5 sm:p-4 [overflow-anchor:none]">
       {/* Baris Utama: Pencarian + Tombol Buka/Tutup Filter + Slot Kanan */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
         {onSearchChange && (
@@ -193,14 +193,22 @@ export const CollapsibleFilterPanel: React.FC<CollapsibleFilterPanelProps> = ({
 
       {/* Ringkasan filter aktif saat panel dilipat */}
       {!isOpen && resultSummary && (
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 text-xs text-slate-600">
+        <div className="flex flex-wrap items-center justify-between gap-2 mt-3 pt-2.5 border-t border-slate-100 text-xs text-slate-600">
           {resultSummary}
         </div>
       )}
 
-      {/* Isi Panel Filter yang Dapat Dibuka / Ditutup */}
-      {isOpen && (
-        <div className="pt-3 border-t border-slate-200/80 space-y-4">
+      {/* Isi Panel Filter dengan transisi buka/tutup yang halus */}
+      <div
+        aria-hidden={!isOpen}
+        className={`grid transition-[grid-template-rows,opacity,visibility] duration-250 ease-out ${
+          isOpen
+            ? 'grid-rows-[1fr] opacity-100 visible'
+            : 'grid-rows-[0fr] opacity-0 invisible pointer-events-none'
+        }`}
+      >
+        <div className="overflow-hidden min-h-0">
+          <div className="mt-3 pt-3 border-t border-slate-200/80 space-y-4">
           {/* 1. Grup Pilihan Radio / Segmen (langsung klik tanpa dropdown) */}
           {segmentedGroups.length > 0 && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -438,8 +446,9 @@ export const CollapsibleFilterPanel: React.FC<CollapsibleFilterPanelProps> = ({
               <span>Tutup Panel Filter</span>
             </button>
           </div>
+          </div>
         </div>
-      )}
+      </div>
     </div>
   );
 };

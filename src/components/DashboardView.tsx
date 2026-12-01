@@ -8,6 +8,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useTabPersistentState } from '../hooks/useTabPersistentState';
+import { useSmoothScrollStabilizer } from '../hooks/useSmoothScrollStabilizer';
 import {
   CollapsibleFilterPanel,
   buildKategoriCheckboxOptions,
@@ -93,6 +94,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     'public-dash:sort',
     'amount-desc'
   );
+
+  const filterStabilityKey = `${selectedPeriode}|${tipeFilter}|${selectedSumberList.join(',')}|${selectedKategoriList.join(',')}|${deferredSearch}|${sortBy}`;
+  const { outerRef, contentRef } = useSmoothScrollStabilizer(filterStabilityKey, !loading);
 
   const activeFilterCount =
     (selectedPeriode !== currentPeriode ? 1 : 0) +
@@ -349,7 +353,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const barWidth = Math.min(100, Math.max(0, metrics.pemenuhanPercent));
 
   return (
-    <div className="space-y-5 sm:space-y-6">
+    <div ref={outerRef} className="[overflow-anchor:none]">
+      <div ref={contentRef} className="space-y-5 sm:space-y-6">
       {/* Banner Ringkasan Utama + Pilih Periode */}
       <section className="glass-emerald-hero glossy-sheen z-20 rounded-3xl p-5 sm:p-7 text-white">
         <div className="relative z-20 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -577,7 +582,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Rekap 3 Kolom: 1) Dana Masuk per Kategori, 2) Dana Masuk per Sumber Dana, 3) Dana Keluar per Kategori */}
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
         {/* Panel 1: Rekap Dana Masuk per Kategori (Warna Terang) */}
-        <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col min-w-0">
+        <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col min-w-0 min-h-[260px]">
           <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200/70">
             <div className="min-w-0">
               <h2 className="text-base font-bold text-slate-900">
@@ -648,7 +653,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Panel 2: Rekap Dana Masuk per Sumber Dana */}
-        <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col min-w-0">
+        <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col min-w-0 min-h-[260px]">
           <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200/70">
             <div className="min-w-0">
               <h2 className="text-base font-bold text-slate-900">
@@ -715,7 +720,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Panel 3: Rekap Dana Keluar per Kategori (Warna Gelap) */}
-        <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col min-w-0">
+        <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col min-w-0 min-h-[260px]">
           <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200/70">
             <div className="min-w-0">
               <h2 className="text-base font-bold text-slate-900">
@@ -793,6 +798,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {metrics.kebutuhan.catatan}
         </section>
       )}
+      </div>
     </div>
   );
 };
