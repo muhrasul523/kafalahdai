@@ -1,18 +1,19 @@
 import React, { useDeferredValue, useMemo } from 'react';
-import { useTabPersistentState } from '../hooks/useTabPersistentState';
 import {
   ArrowDownLeft,
-  ArrowUpDown,
   ArrowUpRight,
   Calendar,
-  Filter,
   Landmark,
   Layers,
-  RotateCcw,
   Scale,
-  Search,
   Users,
 } from 'lucide-react';
+import { useTabPersistentState } from '../hooks/useTabPersistentState';
+import {
+  CollapsibleFilterPanel,
+  buildKategoriCheckboxOptions,
+  type CheckboxOption,
+} from './CollapsibleFilterPanel';
 import type {
   AppConfigData,
   KebutuhanKafalah,
@@ -75,13 +76,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     'public-dash:tipe',
     'ALL'
   );
-  const [sumberFilter, setSumberFilter] = useTabPersistentState<string>(
-    'public-dash:sumber',
-    ''
+  const [selectedSumberList, setSelectedSumberList] = useTabPersistentState<string[]>(
+    'public-dash:sumberList',
+    []
   );
-  const [kategoriFilter, setKategoriFilter] = useTabPersistentState<string>(
-    'public-dash:kategori',
-    ''
+  const [selectedKategoriList, setSelectedKategoriList] = useTabPersistentState<string[]>(
+    'public-dash:kategoriList',
+    []
   );
   const [searchQuery, setSearchQuery] = useTabPersistentState<string>(
     'public-dash:search',
@@ -93,20 +94,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     'amount-desc'
   );
 
-  const hasExtraFilter =
-    tipeFilter !== 'ALL' ||
-    sumberFilter !== '' ||
-    kategoriFilter !== '' ||
-    searchQuery.trim() !== '' ||
-    sortBy !== 'amount-desc';
+  const activeFilterCount =
+    (selectedPeriode !== currentPeriode ? 1 : 0) +
+    (tipeFilter !== 'ALL' ? 1 : 0) +
+    selectedSumberList.length +
+    selectedKategoriList.length +
+    (searchQuery.trim() !== '' ? 1 : 0) +
+    (sortBy !== 'amount-desc' ? 1 : 0);
 
   const resetAllFilters = () => {
     onSelectPeriode(currentPeriode);
     setTipeFilter('ALL');
-    setSumberFilter('');
-    setKategoriFilter('');
+    setSelectedSumberList([]);
+    setSelectedKategoriList([]);
     setSearchQuery('');
     setSortBy('amount-desc');
+  };
+
+  const toggleSumberChip = (target: string) => {
+    setSelectedSumberList((prev) =>
+      prev.includes(target) ? prev.filter((item) => item !== target) : [...prev, target]
+    );
+  };
+
+  const toggleKategoriChip = (target: string) => {
+    setSelectedKategoriList((prev) =>
+      prev.includes(target) ? prev.filter((item) => item !== target) : [...prev, target]
+    );
   };
 
   const categoryColorMap = useMemo(() => {
@@ -115,13 +129,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return map;
   }, [masterKategori]);
 
-  const allSumberOptions = useMemo(() => {
+  const sumberCheckboxOptions = useMemo<CheckboxOption[]>(() => {
     const set = new Set<string>(masterSumberDana.map((s) => s.namaSumber));
     transaksiList.forEach((tx) => {
       if (tx.sumberDana.trim()) set.add(tx.sumberDana.trim());
     });
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+    const sorted = Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+    return [
+      { value: '__UNSET__', label: UNSET_SUMBER_LABEL },
+      ...sorted.map((nama) => ({ value: nama, label: nama })),
+    ];
   }, [masterSumberDana, transaksiList]);
+
+  const kategoriCheckboxOptions = useMemo<CheckboxOption[]>(() => {
+    const names = new Set<string>(masterKategori.map((k) => k.namaKategori));
+    transaksiList.forEach((tx) => {
+      if (tx.kategori.trim()) names.add(tx.kategori.trim());
+    });
+    const sortedNames = Array.from(names).sort((a, b) => a.localeCompare(b, 'id'));
+    return [
+      { value: '__UNSET__', label: 'Belum Dikategorikan' },
+      ...buildKategoriCheckboxOptions(sortedNames, masterKategori),
+    ];
+  }, [masterKategori, transaksiList]);
 
   const metrics = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
@@ -130,20 +160,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       if (selectedPeriode && tx.periode !== selectedPeriode) return false;
       if (tipeFilter !== 'ALL' && tx.tipe !== tipeFilter) return false;
 
-      if (kategoriFilter) {
-        if (kategoriFilter === '__UNSET__') {
-          if (tx.kategori.trim() !== '') return false;
-        } else if (tx.kategori !== kategoriFilter) {
-          return false;
-        }
+      if (selectedKategoriList.length > 0) {
+        const txKatKey = tx.kategori.trim() === '' ? '__UNSET__' : tx.kategori.trim();
+        if (!selectedKategoriList.includes(txKatKey)) return false;
       }
 
-      if (sumberFilter) {
-        if (sumberFilter === '__UNSET__') {
-          if (tx.sumberDana.trim() !== '') return false;
-        } else if (tx.sumberDana !== sumberFilter) {
-          return false;
-        }
+      if (selectedSumberList.length > 0) {
+        const txSumberKey = tx.sumberDana.trim() === '' ? '__UNSET__' : tx.sumberDana.trim();
+        if (!selectedSumberList.includes(txSumberKey)) return false;
       }
 
       if (q) {
@@ -182,17 +206,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     let realisasiKafalahKeluar = 0;
     let countCr = 0;
     let countDb = 0;
-    let countBelumDitandai = 0;
 
     const sumberMasukMap = new Map<string, { amount: number; count: number }>();
     const kategoriMasukMap = new Map<string, { amount: number; count: number }>();
     const kategoriKeluarMap = new Map<string, { amount: number; count: number }>();
 
     for (const tx of filteredTx) {
-      if (tx.statusKlasifikasi !== 'Sudah Ditandai') {
-        countBelumDitandai++;
-      }
-
       if (tx.tipe === 'CR') {
         countCr++;
         totalDanaMasuk += tx.nominal;
@@ -263,7 +282,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           amount: val.amount,
           count: val.count,
           sharePercent: total > 0 ? (val.amount / total) * 100 : 0,
-          colorKey: attachCategoryColor ? categoryColorMap.get(label) || 'slate' : undefined,
+          colorKey: attachCategoryColor ? categoryColorMap.get(label) : undefined,
         }))
       );
 
@@ -279,7 +298,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       saldoAkhirPeriode,
       countCr,
       countDb,
-      countBelumDitandai,
       totalTxCount: filteredTx.length,
       rekapSumberMasuk: toBreakdown(sumberMasukMap, totalDanaMasuk, false),
       rekapKategoriMasuk: toBreakdown(kategoriMasukMap, totalDanaMasuk, true),
@@ -291,8 +309,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     kebutuhanList,
     categoryColorMap,
     tipeFilter,
-    sumberFilter,
-    kategoriFilter,
+    selectedSumberList,
+    selectedKategoriList,
     deferredSearch,
     sortBy,
   ]);
@@ -301,7 +319,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return (
       <div className="space-y-5">
         <div className="glass-panel rounded-3xl h-44 animate-pulse" />
-        <div className="glass-panel rounded-3xl h-28 animate-pulse" />
+        <div className="glass-panel rounded-3xl h-20 animate-pulse" />
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {[1, 2, 3, 4].map((i) => (
             <div key={i} className="glass-panel rounded-2xl h-32 animate-pulse" />
@@ -339,8 +357,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               Ringkasan Kafalah Dai &amp; Arus Kas Rekening
             </h1>
             <p className="text-xs sm:text-sm text-emerald-50/90 mt-2 leading-relaxed">
-              Default menampilkan bulan berjalan. Gunakan panel filter di bawah untuk
-              melihat bulan lain, keseluruhan periode, sumber dana, maupun kategori tertentu.
+              Tampilan bawaan menampilkan bulan berjalan. Buka panel filter di bawah untuk
+              menyaring bulan lain, beberapa sumber dana, maupun kategori sekaligus.
             </p>
           </div>
 
@@ -370,7 +388,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             <div className="bg-white/12 backdrop-blur-md border border-white/20 rounded-2xl px-4 py-2.5 min-w-0">
               <p className="text-[11px] font-medium text-emerald-100/90">
-                Saldo Terakhir Filter
+                Saldo Terakhir
               </p>
               <p className="text-base font-bold font-mono-tabular text-white mt-0.5 truncate">
                 {formatRupiah(metrics.saldoAkhirPeriode)}
@@ -408,7 +426,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     : `Sisa ${formatRupiah(
                         Math.max(0, metrics.totalKebutuhan - metrics.realisasiKafalahKeluar)
                       )}`
-                  : 'Target periode belum diinput'}
+                  : 'Target periode belum diisi'}
               </p>
             </div>
           </div>
@@ -421,20 +439,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </section>
 
-      {/* Panel Filter & Urutkan Rekap Lengkap (Mobile-First) */}
-      <section className="glass-panel rounded-3xl p-4 sm:p-5 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
-            <Filter className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-            <span>Filter &amp; Urutkan Data Rekap</span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
+      {/* Panel Filter Lipat + Radio Langsung + Multi-Centang Sumber & Kategori */}
+      <CollapsibleFilterPanel
+        storageKey="public-dash"
+        searchValue={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Cari uraian, keterangan, nomor referensi, atau nominal..."
+        topRightSlot={
+          <>
             {selectedPeriode !== currentPeriode && (
               <button
                 type="button"
                 onClick={() => onSelectPeriode(currentPeriode)}
-                className="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100 transition-colors cursor-pointer whitespace-nowrap"
+                className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold hover:bg-emerald-100 transition-colors cursor-pointer whitespace-nowrap"
               >
                 Bulan Ini
               </button>
@@ -443,99 +460,60 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectPeriode('')}
-                className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200/80 transition-colors cursor-pointer whitespace-nowrap"
+                className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
               >
-                Tampilkan Semua Bulan
+                Semua Bulan
               </button>
             )}
-            {(hasExtraFilter || selectedPeriode !== currentPeriode) && (
-              <button
-                type="button"
-                onClick={resetAllFilters}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-emerald-700 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Reset
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-          {/* Pencarian */}
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari uraian / FT..."
-              className="w-full min-w-0 pl-9 pr-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
-            />
-          </div>
-
-          {/* Filter Tipe */}
-          <select
-            value={tipeFilter}
-            onChange={(e) => setTipeFilter(e.target.value as 'ALL' | 'CR' | 'DB')}
-            aria-label="Filter tipe transaksi"
-            className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
-          >
-            <option value="ALL">Semua Tipe (CR &amp; DB)</option>
-            <option value="CR">Hanya Dana Masuk (CR)</option>
-            <option value="DB">Hanya Dana Keluar (DB)</option>
-          </select>
-
-          {/* Filter Sumber Dana */}
-          <select
-            value={sumberFilter}
-            onChange={(e) => setSumberFilter(e.target.value)}
-            aria-label="Filter sumber dana"
-            className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
-          >
-            <option value="">Semua Sumber Dana</option>
-            <option value="__UNSET__">{UNSET_SUMBER_LABEL}</option>
-            {allSumberOptions.map((nama) => (
-              <option key={nama} value={nama}>
-                {nama}
-              </option>
-            ))}
-          </select>
-
-          {/* Filter Jenis Kategori */}
-          <select
-            value={kategoriFilter}
-            onChange={(e) => setKategoriFilter(e.target.value)}
-            aria-label="Filter jenis kategori"
-            className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
-          >
-            <option value="">Semua Jenis Kategori</option>
-            <option value="__UNSET__">Belum Dikategorikan</option>
-            {masterKategori.map((k) => (
-              <option key={k.idKategori} value={k.namaKategori}>
-                {k.namaKategori} ({k.berlakuUntuk})
-              </option>
-            ))}
-          </select>
-
-          {/* Urutkan (Sort) Rekap */}
-          <div className="relative">
-            <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as BreakdownSortKey)}
-              aria-label="Urutkan data rekap"
-              className="w-full min-w-0 pl-8 pr-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
-            >
-              <option value="amount-desc">Urut: Nominal Terbesar</option>
-              <option value="amount-asc">Urut: Nominal Terkecil</option>
-              <option value="count-desc">Urut: Transaksi Terbanyak</option>
-              <option value="name-asc">Urut: Nama (A → Z)</option>
-              <option value="name-desc">Urut: Nama (Z → A)</option>
-            </select>
-          </div>
-        </div>
-      </section>
+          </>
+        }
+        segmentedGroups={[
+          {
+            id: 'tipe',
+            label: 'Jenis Arus Kas',
+            value: tipeFilter,
+            onChange: (val) => setTipeFilter(val as 'ALL' | 'CR' | 'DB'),
+            options: [
+              { value: 'ALL', label: 'Semua Transaksi' },
+              {
+                value: 'CR',
+                label: 'Dana Masuk (CR)',
+                activeClass: 'bg-emerald-700 text-white border-emerald-800 shadow-xs',
+              },
+              {
+                value: 'DB',
+                label: 'Dana Keluar (DB)',
+                activeClass: 'bg-slate-800 text-white border-slate-900 shadow-xs',
+              },
+            ],
+          },
+        ]}
+        sortLabel="Urutkan Daftar Rekap"
+        sortValue={sortBy}
+        onSortChange={(val) => setSortBy(val as BreakdownSortKey)}
+        sortOptions={[
+          { value: 'amount-desc', label: 'Nominal Terbesar' },
+          { value: 'amount-asc', label: 'Nominal Terkecil' },
+          { value: 'count-desc', label: 'Transaksi Terbanyak' },
+          { value: 'name-asc', label: 'Nama (A → Z)' },
+          { value: 'name-desc', label: 'Nama (Z → A)' },
+        ]}
+        sumberOptions={sumberCheckboxOptions}
+        selectedSumber={selectedSumberList}
+        onChangeSelectedSumber={setSelectedSumberList}
+        kategoriOptions={kategoriCheckboxOptions}
+        selectedKategori={selectedKategoriList}
+        onChangeSelectedKategori={setSelectedKategoriList}
+        activeFilterCount={activeFilterCount}
+        onResetFilters={resetAllFilters}
+        resultSummary={
+          <span className="tabular-nums">
+            Menampilkan <strong className="text-slate-900">{formatNumberId(metrics.totalTxCount)}</strong>{' '}
+            mutasi terverifikasi ({formatNumberId(metrics.countCr)} masuk ·{' '}
+            {formatNumberId(metrics.countDb)} keluar)
+          </span>
+        }
+      />
 
       {/* Baris 4 Kartu KPI Utama */}
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -629,7 +607,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </article>
       </section>
 
-      {/* Rekap 3 Kolom: Sumber Dana Masuk, Kategori Masuk, Kategori Keluar */}
+      {/* Rekap 3 Kolom: Sumber Dana Masuk, Kategori Masuk (Warna Terang), Kategori Keluar (Warna Gelap) */}
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
         {/* Panel 1: Rekap Dana Masuk per Sumber Dana */}
         <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col min-w-0">
@@ -638,34 +616,32 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <h2 className="text-base font-bold text-slate-900">
                 Dana Masuk per Sumber Dana
               </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Termasuk dana masuk yang belum diisi sumbernya (klik untuk filter)
-                </p>
-              </div>
-              <Landmark className="w-4 h-4 text-emerald-700 shrink-0 mt-1" />
+              <p className="text-xs text-slate-500 mt-0.5">
+                Termasuk dana masuk tanpa sumber dana (klik untuk saring)
+              </p>
             </div>
+            <Landmark className="w-4 h-4 text-emerald-700 shrink-0 mt-1" />
+          </div>
 
-            {metrics.rekapSumberMasuk.length === 0 ? (
-              <div className="py-10 text-center text-sm text-slate-500 flex-1 flex items-center justify-center">
-                Belum ada mutasi dana masuk sesuai filter ini.
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-200/60 mt-1 flex-1">
-                {metrics.rekapSumberMasuk.map((row) => {
-                  const isSelected =
-                    sumberFilter ===
-                    (row.label === UNSET_SUMBER_LABEL ? '__UNSET__' : row.label);
-                  return (
-                    <button
-                      key={row.label}
-                      type="button"
-                      onClick={() => {
-                        const target =
-                          row.label === UNSET_SUMBER_LABEL ? '__UNSET__' : row.label;
-                        setSumberFilter((prev) => (prev === target ? '' : target));
-                      }}
-                    className={`w-full text-left py-3.5 px-1.5 -mx-1.5 rounded-xl transition-colors cursor-pointer ${
-                      isSelected ? 'bg-emerald-50/80' : 'hover:bg-slate-50/70'
+          {metrics.rekapSumberMasuk.length === 0 ? (
+            <div className="py-10 text-center text-sm text-slate-500 flex-1 flex items-center justify-center">
+              Belum ada mutasi dana masuk sesuai filter ini.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-200/60 mt-1 flex-1">
+              {metrics.rekapSumberMasuk.map((row) => {
+                const target =
+                  row.label === UNSET_SUMBER_LABEL ? '__UNSET__' : row.label;
+                const isSelected = selectedSumberList.includes(target);
+                return (
+                  <button
+                    key={row.label}
+                    type="button"
+                    onClick={() => toggleSumberChip(target)}
+                    className={`w-full text-left py-3.5 px-2 -mx-2 rounded-xl transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-emerald-50/90 ring-1 ring-emerald-300'
+                        : 'hover:bg-slate-50/80'
                     }`}
                   >
                     <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
@@ -700,7 +676,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        {/* Panel 2: Rekap Dana Masuk per Kategori */}
+        {/* Panel 2: Rekap Dana Masuk per Kategori (Warna Terang) */}
         <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col min-w-0">
           <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200/70">
             <div className="min-w-0">
@@ -708,7 +684,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 Dana Masuk per Kategori
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Klik kategori untuk memfilter langsung
+                Lencana warna terang · klik untuk saring langsung
               </p>
             </div>
             <Layers className="w-4 h-4 text-teal-700 shrink-0 mt-1" />
@@ -721,30 +697,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           ) : (
             <div className="divide-y divide-slate-200/60 mt-1 flex-1">
               {metrics.rekapKategoriMasuk.map((row) => {
-                const style = getBadgeColorStyle(row.colorKey || 'teal');
+                const style = getBadgeColorStyle(row.colorKey || 'light-mint', 'light');
                 const target =
                   row.label === 'Belum Dikategorikan' ? '__UNSET__' : row.label;
-                const isSelected = kategoriFilter === target;
+                const isSelected = selectedKategoriList.includes(target);
                 return (
                   <button
                     key={row.label}
                     type="button"
-                    onClick={() =>
-                      setKategoriFilter((prev) => (prev === target ? '' : target))
-                    }
-                    className={`w-full text-left py-3.5 px-1.5 -mx-1.5 rounded-xl transition-colors cursor-pointer ${
-                      isSelected ? 'bg-teal-50/80' : 'hover:bg-slate-50/70'
+                    onClick={() => toggleKategoriChip(target)}
+                    className={`w-full text-left py-3.5 px-2 -mx-2 rounded-xl transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-teal-50/90 ring-1 ring-teal-300'
+                        : 'hover:bg-slate-50/80'
                     }`}
                   >
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-                      <p className={`text-sm font-semibold break-words min-w-0 ${style.textClass}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-bold break-words ${style.pillClass}`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.dotClass}`} />
                         {row.label}
-                      </p>
+                      </span>
                       <p className="text-sm font-bold text-slate-900 font-mono-tabular whitespace-nowrap">
                         {formatRupiah(row.amount)}
                       </p>
                     </div>
-                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mt-1 tabular-nums">
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mt-1.5 tabular-nums">
                       <span>{formatNumberId(row.count)} transaksi</span>
                       <span>{row.sharePercent.toFixed(1)}%</span>
                     </div>
@@ -768,7 +747,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        {/* Panel 3: Rekap Dana Keluar per Kategori */}
+        {/* Panel 3: Rekap Dana Keluar per Kategori (Warna Gelap) */}
         <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col min-w-0">
           <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200/70">
             <div className="min-w-0">
@@ -776,7 +755,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 Dana Keluar per Kategori
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Klik kategori untuk memfilter langsung
+                Lencana warna gelap · klik untuk saring langsung
               </p>
             </div>
             <ArrowUpRight className="w-4 h-4 text-sky-700 shrink-0 mt-1" />
@@ -789,30 +768,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           ) : (
             <div className="divide-y divide-slate-200/60 mt-1 flex-1">
               {metrics.rekapKategoriKeluar.map((row) => {
-                const style = getBadgeColorStyle(row.colorKey || 'sky');
+                const style = getBadgeColorStyle(row.colorKey || 'dark-emerald', 'dark');
                 const target =
                   row.label === 'Belum Dikategorikan' ? '__UNSET__' : row.label;
-                const isSelected = kategoriFilter === target;
+                const isSelected = selectedKategoriList.includes(target);
                 return (
                   <button
                     key={row.label}
                     type="button"
-                    onClick={() =>
-                      setKategoriFilter((prev) => (prev === target ? '' : target))
-                    }
-                    className={`w-full text-left py-3.5 px-1.5 -mx-1.5 rounded-xl transition-colors cursor-pointer ${
-                      isSelected ? 'bg-sky-50/80' : 'hover:bg-slate-50/70'
+                    onClick={() => toggleKategoriChip(target)}
+                    className={`w-full text-left py-3.5 px-2 -mx-2 rounded-xl transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-sky-50/90 ring-1 ring-sky-300'
+                        : 'hover:bg-slate-50/80'
                     }`}
                   >
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-                      <p className={`text-sm font-semibold break-words min-w-0 ${style.textClass}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-bold break-words ${style.pillClass}`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.dotClass}`} />
                         {row.label}
-                      </p>
+                      </span>
                       <p className="text-sm font-bold text-slate-900 font-mono-tabular whitespace-nowrap">
                         {formatRupiah(row.amount)}
                       </p>
                     </div>
-                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mt-1 tabular-nums">
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mt-1.5 tabular-nums">
                       <span>{formatNumberId(row.count)} transaksi</span>
                       <span>{row.sharePercent.toFixed(1)}%</span>
                     </div>

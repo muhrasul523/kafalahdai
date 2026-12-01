@@ -21,7 +21,41 @@ export type StatusKlasifikasi =
   | 'Belum Ditandai'
   | 'Sudah Ditandai';
 
-export type BadgeColorKey =
+export type LightBadgeColorKey =
+  | 'light-mint'
+  | 'light-emerald'
+  | 'light-teal'
+  | 'light-cyan'
+  | 'light-sky'
+  | 'light-blue'
+  | 'light-indigo'
+  | 'light-violet'
+  | 'light-pink'
+  | 'light-rose'
+  | 'light-peach'
+  | 'light-amber'
+  | 'light-yellow'
+  | 'light-lime'
+  | 'light-silver';
+
+export type DarkBadgeColorKey =
+  | 'dark-emerald'
+  | 'dark-forest'
+  | 'dark-teal'
+  | 'dark-cyan'
+  | 'dark-ocean'
+  | 'dark-navy'
+  | 'dark-indigo'
+  | 'dark-purple'
+  | 'dark-plum'
+  | 'dark-maroon'
+  | 'dark-crimson'
+  | 'dark-rust'
+  | 'dark-bronze'
+  | 'dark-olive'
+  | 'dark-charcoal';
+
+export type LegacyBadgeColorKey =
   | 'emerald'
   | 'teal'
   | 'sky'
@@ -31,6 +65,8 @@ export type BadgeColorKey =
   | 'rose'
   | 'slate'
   | 'cyan';
+
+export type BadgeColorKey = LightBadgeColorKey | DarkBadgeColorKey | LegacyBadgeColorKey;
 
 export interface AppConfigData {
   namaLembaga: string;
@@ -125,6 +161,11 @@ export interface ParsedBsiTransaction {
   tipe: TxType;
   nominal: number;
   saldo: number;
+  kategori?: string;
+  sumberDana?: string;
+  keterangan?: string;
+  statusKlasifikasi?: StatusKlasifikasi;
+  autoClassifiedReason?: string;
   isDuplicate?: boolean;
   duplicateSource?: 'database' | 'pdf';
   forceKeepDuplicate?: boolean;
@@ -136,6 +177,21 @@ export interface PdfExtractionResult {
   detectedPeriode: string;
   totalPages: number;
   rawLineCount: number;
+}
+
+export interface BalanceAuditResult {
+  checkedCount: number;
+  mismatchCount: number;
+  openingBalance: number | null;
+  closingBalance: number | null;
+  expectedClosingBalance: number | null;
+  isPerfectMatch: boolean;
+}
+
+export interface StatementExtractionResult extends PdfExtractionResult {
+  sourceFormat: 'csv' | 'excel' | 'pdf';
+  autoClassifiedCount: number;
+  balanceAudit: BalanceAuditResult;
 }
 
 export interface TransaksiPatchItem {

@@ -2,22 +2,23 @@ import React, { useDeferredValue, useMemo } from 'react';
 import {
   ArrowDownLeft,
   ArrowRight,
-  ArrowUpDown,
   ArrowUpRight,
   Ban,
   Calendar,
   CheckCircle2,
   Clock,
   FileArchive,
-  Filter,
   Landmark,
   Layers,
-  RotateCcw,
   Scale,
-  Search,
   Users,
 } from 'lucide-react';
 import { useTabPersistentState } from '../hooks/useTabPersistentState';
+import {
+  CollapsibleFilterPanel,
+  buildKategoriCheckboxOptions,
+  type CheckboxOption,
+} from './CollapsibleFilterPanel';
 import type {
   AppConfigData,
   KebutuhanKafalah,
@@ -98,13 +99,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     'admin-dashboard:tipeFilter',
     'ALL'
   );
-  const [sumberFilter, setSumberFilter] = useTabPersistentState<string>(
-    'admin-dashboard:sumberFilter',
-    ''
+  const [selectedSumberList, setSelectedSumberList] = useTabPersistentState<string[]>(
+    'admin-dashboard:sumberList',
+    []
   );
-  const [kategoriFilter, setKategoriFilter] = useTabPersistentState<string>(
-    'admin-dashboard:kategoriFilter',
-    ''
+  const [selectedKategoriList, setSelectedKategoriList] = useTabPersistentState<string[]>(
+    'admin-dashboard:kategoriList',
+    []
   );
   const [searchQuery, setSearchQuery] = useTabPersistentState<string>(
     'admin-dashboard:searchQuery',
@@ -122,31 +123,60 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     return map;
   }, [masterKategori]);
 
-  const hasExtraFilter =
-    verifFilter !== 'ALL' ||
-    tipeFilter !== 'ALL' ||
-    sumberFilter !== '' ||
-    kategoriFilter !== '' ||
-    searchQuery.trim() !== '' ||
-    sortBy !== 'amount-desc';
+  const activeFilterCount =
+    (selectedPeriode !== currentPeriode ? 1 : 0) +
+    (verifFilter !== 'ALL' ? 1 : 0) +
+    (tipeFilter !== 'ALL' ? 1 : 0) +
+    selectedSumberList.length +
+    selectedKategoriList.length +
+    (searchQuery.trim() !== '' ? 1 : 0) +
+    (sortBy !== 'amount-desc' ? 1 : 0);
 
   const resetAllFilters = () => {
     onSelectPeriode(currentPeriode);
     setVerifFilter('ALL');
     setTipeFilter('ALL');
-    setSumberFilter('');
-    setKategoriFilter('');
+    setSelectedSumberList([]);
+    setSelectedKategoriList([]);
     setSearchQuery('');
     setSortBy('amount-desc');
   };
 
-  const allSumberOptions = useMemo(() => {
+  const toggleSumberChip = (target: string) => {
+    setSelectedSumberList((prev) =>
+      prev.includes(target) ? prev.filter((item) => item !== target) : [...prev, target]
+    );
+  };
+
+  const toggleKategoriChip = (target: string) => {
+    setSelectedKategoriList((prev) =>
+      prev.includes(target) ? prev.filter((item) => item !== target) : [...prev, target]
+    );
+  };
+
+  const sumberCheckboxOptions = useMemo<CheckboxOption[]>(() => {
     const set = new Set<string>(masterSumberDana.map((s) => s.namaSumber));
     transaksiList.forEach((tx) => {
       if (tx.sumberDana.trim()) set.add(tx.sumberDana.trim());
     });
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+    const sorted = Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+    return [
+      { value: '__UNSET__', label: UNSET_SUMBER_LABEL },
+      ...sorted.map((nama) => ({ value: nama, label: nama })),
+    ];
   }, [masterSumberDana, transaksiList]);
+
+  const kategoriCheckboxOptions = useMemo<CheckboxOption[]>(() => {
+    const names = new Set<string>(masterKategori.map((k) => k.namaKategori));
+    transaksiList.forEach((tx) => {
+      if (tx.kategori.trim()) names.add(tx.kategori.trim());
+    });
+    const sortedNames = Array.from(names).sort((a, b) => a.localeCompare(b, 'id'));
+    return [
+      { value: '__UNSET__', label: 'Belum Diverifikasi (Tanpa Kategori)' },
+      ...buildKategoriCheckboxOptions(sortedNames, masterKategori),
+    ];
+  }, [masterKategori, transaksiList]);
 
   const summary = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
@@ -224,9 +254,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
     const handledCount = verifStats.verifiedCount + verifStats.ignoredCount;
     const verifProgressPct =
-      verifStats.totalCount > 0
-        ? (handledCount / verifStats.totalCount) * 100
-        : 100;
+      verifStats.totalCount > 0 ? (handledCount / verifStats.totalCount) * 100 : 100;
 
     // 2. Transaksi yang lolos seluruh filter Admin (untuk KPI detail & breakdown 3 kolom)
     const filteredTx = periodBaseTx.filter((tx) => {
@@ -240,20 +268,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       if (verifFilter === 'IGNORED' && !ignored) return false;
       if (tipeFilter !== 'ALL' && tx.tipe !== tipeFilter) return false;
 
-      if (kategoriFilter) {
-        if (kategoriFilter === '__UNSET__') {
-          if (tx.kategori.trim() !== '') return false;
-        } else if (tx.kategori !== kategoriFilter) {
-          return false;
-        }
+      if (selectedKategoriList.length > 0) {
+        const txKatKey = tx.kategori.trim() === '' ? '__UNSET__' : tx.kategori.trim();
+        if (!selectedKategoriList.includes(txKatKey)) return false;
       }
 
-      if (sumberFilter) {
-        if (sumberFilter === '__UNSET__') {
-          if (tx.sumberDana.trim() !== '') return false;
-        } else if (tx.sumberDana !== sumberFilter) {
-          return false;
-        }
+      if (selectedSumberList.length > 0) {
+        const txSumberKey = tx.sumberDana.trim() === '' ? '__UNSET__' : tx.sumberDana.trim();
+        if (!selectedSumberList.includes(txSumberKey)) return false;
       }
 
       if (q) {
@@ -376,7 +398,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           amount: val.amount,
           count: val.count,
           sharePercent: total > 0 ? (val.amount / total) * 100 : 0,
-          colorKey: attachCategoryColor ? categoryColorMap.get(label) || 'slate' : undefined,
+          colorKey: attachCategoryColor ? categoryColorMap.get(label) : undefined,
         }))
       );
 
@@ -411,8 +433,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     categoryColorMap,
     verifFilter,
     tipeFilter,
-    sumberFilter,
-    kategoriFilter,
+    selectedSumberList,
+    selectedKategoriList,
     deferredSearch,
     sortBy,
   ]);
@@ -433,12 +455,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
   return (
     <div className="space-y-5 sm:space-y-6">
-      {/* Banner Header Dashboard Admin */}
+      {/* Banner Header Beranda Admin */}
       <section className="glass-emerald-hero glossy-sheen rounded-3xl p-5 sm:p-7 text-white">
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
           <div className="min-w-0 max-w-2xl">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-emerald-100/95 mb-2">
-              <span>Dashboard Admin</span>
+              <span>Beranda Admin</span>
               <span aria-hidden="true">·</span>
               <span>{config.namaLembaga}</span>
               <span aria-hidden="true">·</span>
@@ -463,7 +485,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <select
                 value={selectedPeriode}
                 onChange={(e) => onSelectPeriode(e.target.value)}
-                aria-label="Filter periode dashboard admin"
+                aria-label="Filter periode beranda admin"
                 className="bg-transparent text-sm font-bold text-white focus:outline-none cursor-pointer pr-1 min-w-0 flex-1"
               >
                 <option value="" className="text-slate-900">
@@ -542,7 +564,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               onClick={onGoToImportPdf}
               className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
             >
-              Import PDF Mutasi
+              Impor Mutasi (CSV / Excel)
             </button>
             <button
               type="button"
@@ -561,7 +583,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 divide-y md:divide-y-0 xl:divide-x divide-slate-200/70">
-          {/* Kolom 1: Sudah Diverifikasi (Tampil di Publik) */}
+          {/* Kolom 1: Sudah Diverifikasi */}
           <div className="pt-1 md:pt-0 xl:pr-4 space-y-3 min-w-0">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -571,16 +593,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </h3>
               </div>
               <span className="text-sm font-extrabold font-mono-tabular text-emerald-800 whitespace-nowrap">
-                {formatNumberId(summary.verifStats.verifiedCount)} tx
+                {formatNumberId(summary.verifStats.verifiedCount)} transaksi
               </span>
             </div>
 
             <div className="space-y-2 text-xs">
               <div className="flex items-baseline justify-between gap-2 py-2 border-b border-slate-200/60">
                 <span className="text-slate-600">
-                  CR ·{' '}
+                  Masuk ·{' '}
                   <strong className="text-slate-800 tabular-nums">
-                    {formatNumberId(summary.verifStats.verifiedCrCount)} tx
+                    {formatNumberId(summary.verifStats.verifiedCrCount)}
                   </strong>
                 </span>
                 <span className="font-mono-tabular font-bold text-emerald-800 whitespace-nowrap">
@@ -589,9 +611,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </div>
               <div className="flex items-baseline justify-between gap-2 py-2">
                 <span className="text-slate-600">
-                  DB ·{' '}
+                  Keluar ·{' '}
                   <strong className="text-slate-800 tabular-nums">
-                    {formatNumberId(summary.verifStats.verifiedDbCount)} tx
+                    {formatNumberId(summary.verifStats.verifiedDbCount)}
                   </strong>
                 </span>
                 <span className="font-mono-tabular font-bold text-slate-900 whitespace-nowrap">
@@ -604,7 +626,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </div>
           </div>
 
-          {/* Kolom 2: Belum Diverifikasi (Menunggu Admin) */}
+          {/* Kolom 2: Belum Diverifikasi */}
           <div className="pt-4 md:pt-0 xl:px-4 space-y-3 min-w-0">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -614,16 +636,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </h3>
               </div>
               <span className="text-sm font-extrabold font-mono-tabular text-amber-800 whitespace-nowrap">
-                {formatNumberId(summary.verifStats.unverifiedCount)} tx
+                {formatNumberId(summary.verifStats.unverifiedCount)} transaksi
               </span>
             </div>
 
             <div className="space-y-2 text-xs">
               <div className="flex items-baseline justify-between gap-2 py-2 border-b border-slate-200/60">
                 <span className="text-slate-600">
-                  CR ·{' '}
+                  Masuk ·{' '}
                   <strong className="text-slate-800 tabular-nums">
-                    {formatNumberId(summary.verifStats.unverifiedCrCount)} tx
+                    {formatNumberId(summary.verifStats.unverifiedCrCount)}
                   </strong>
                 </span>
                 <span className="font-mono-tabular font-bold text-amber-800 whitespace-nowrap">
@@ -632,9 +654,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </div>
               <div className="flex items-baseline justify-between gap-2 py-2">
                 <span className="text-slate-600">
-                  DB ·{' '}
+                  Keluar ·{' '}
                   <strong className="text-slate-800 tabular-nums">
-                    {formatNumberId(summary.verifStats.unverifiedDbCount)} tx
+                    {formatNumberId(summary.verifStats.unverifiedDbCount)}
                   </strong>
                 </span>
                 <span className="font-mono-tabular font-bold text-amber-800 whitespace-nowrap">
@@ -647,7 +669,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </div>
           </div>
 
-          {/* Kolom 3: Ditolak / Diabaikan (Tersembunyi dari Publik & Rekap) */}
+          {/* Kolom 3: Ditolak / Diabaikan */}
           <div className="pt-4 md:pt-0 xl:px-4 space-y-3 min-w-0">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -657,16 +679,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </h3>
               </div>
               <span className="text-sm font-extrabold font-mono-tabular text-rose-800 whitespace-nowrap">
-                {formatNumberId(summary.verifStats.ignoredCount)} tx
+                {formatNumberId(summary.verifStats.ignoredCount)} transaksi
               </span>
             </div>
 
             <div className="space-y-2 text-xs">
               <div className="flex items-baseline justify-between gap-2 py-2 border-b border-slate-200/60">
                 <span className="text-slate-600">
-                  CR ·{' '}
+                  Masuk ·{' '}
                   <strong className="text-slate-800 tabular-nums">
-                    {formatNumberId(summary.verifStats.ignoredCrCount)} tx
+                    {formatNumberId(summary.verifStats.ignoredCrCount)}
                   </strong>
                 </span>
                 <span className="font-mono-tabular font-bold text-rose-800 whitespace-nowrap">
@@ -675,9 +697,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </div>
               <div className="flex items-baseline justify-between gap-2 py-2">
                 <span className="text-slate-600">
-                  DB ·{' '}
+                  Keluar ·{' '}
                   <strong className="text-slate-800 tabular-nums">
-                    {formatNumberId(summary.verifStats.ignoredDbCount)} tx
+                    {formatNumberId(summary.verifStats.ignoredDbCount)}
                   </strong>
                 </span>
                 <span className="font-mono-tabular font-bold text-rose-800 whitespace-nowrap">
@@ -709,16 +731,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </h3>
               </div>
               <span className="text-sm font-extrabold font-mono-tabular text-slate-900 whitespace-nowrap">
-                {formatNumberId(summary.verifStats.totalCount)} tx
+                {formatNumberId(summary.verifStats.totalCount)} transaksi
               </span>
             </div>
 
             <div className="space-y-2 text-xs">
               <div className="flex items-baseline justify-between gap-2 py-2 border-b border-slate-200/60">
                 <span className="text-slate-600">
-                  Total CR ·{' '}
+                  Total Masuk ·{' '}
                   <strong className="text-slate-800 tabular-nums">
-                    {formatNumberId(summary.verifStats.allCrCount)} tx
+                    {formatNumberId(summary.verifStats.allCrCount)}
                   </strong>
                 </span>
                 <span className="font-mono-tabular font-bold text-emerald-800 whitespace-nowrap">
@@ -727,9 +749,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </div>
               <div className="flex items-baseline justify-between gap-2 py-2 border-b border-slate-200/60">
                 <span className="text-slate-600">
-                  Total DB ·{' '}
+                  Total Keluar ·{' '}
                   <strong className="text-slate-800 tabular-nums">
-                    {formatNumberId(summary.verifStats.allDbCount)} tx
+                    {formatNumberId(summary.verifStats.allDbCount)}
                   </strong>
                 </span>
                 <span className="font-mono-tabular font-bold text-slate-900 whitespace-nowrap">
@@ -737,9 +759,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </span>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5 text-[11px] text-slate-500 tabular-nums">
-                <span>{formatNumberId(logUploadList.length)} PDF</span>
+                <span>{formatNumberId(logUploadList.length)} berkas</span>
                 <span aria-hidden="true">·</span>
-                <span>{formatNumberId(masterKategori.filter((k) => k.aktif).length)} kat</span>
+                <span>{formatNumberId(masterKategori.filter((k) => k.aktif).length)} kategori</span>
                 <span aria-hidden="true">·</span>
                 <span>{formatNumberId(masterSumberDana.filter((s) => s.aktif).length)} sumber</span>
               </div>
@@ -748,20 +770,19 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         </div>
       </section>
 
-      {/* PANEL FILTER & SORT REKAP ADMIN */}
-      <section className="glass-panel rounded-3xl p-4 sm:p-5 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
-            <Filter className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-            <span>Filter &amp; Urutkan Rekapan Admin</span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
+      {/* PANEL FILTER LIPAT ADMIN + RADIO + MULTI-CENTANG */}
+      <CollapsibleFilterPanel
+        storageKey="admin-dash"
+        searchValue={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Cari uraian, keterangan, nomor referensi, atau nominal..."
+        topRightSlot={
+          <>
             {selectedPeriode !== currentPeriode && (
               <button
                 type="button"
                 onClick={() => onSelectPeriode(currentPeriode)}
-                className="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
+                className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
               >
                 Bulan Ini
               </button>
@@ -770,107 +791,95 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectPeriode('')}
-                className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200/80 cursor-pointer whitespace-nowrap"
+                className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap"
               >
                 Semua Bulan
               </button>
             )}
-            {(hasExtraFilter || selectedPeriode !== currentPeriode) && (
-              <button
-                type="button"
-                onClick={resetAllFilters}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-emerald-700 cursor-pointer whitespace-nowrap"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Reset
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari uraian / FT..."
-              className="w-full min-w-0 pl-9 pr-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
-            />
-          </div>
-
-          <select
-            value={verifFilter}
-            onChange={(e) => setVerifFilter(e.target.value as AdminVerifFilterKey)}
-            aria-label="Filter status verifikasi"
-            className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
-          >
-            <option value="ALL">Aktif (Kecuali Diabaikan)</option>
-            <option value="VERIFIED">Sudah Diverifikasi (Publik)</option>
-            <option value="UNVERIFIED">Belum Diverifikasi</option>
-            <option value="IGNORED">Ditolak / Diabaikan</option>
-            <option value="ALL_RAW">Semua (Termasuk Diabaikan)</option>
-          </select>
-
-          <select
-            value={tipeFilter}
-            onChange={(e) => setTipeFilter(e.target.value as 'ALL' | 'CR' | 'DB')}
-            aria-label="Filter tipe transaksi"
-            className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
-          >
-            <option value="ALL">Semua Tipe (CR &amp; DB)</option>
-            <option value="CR">Dana Masuk (CR)</option>
-            <option value="DB">Dana Keluar (DB)</option>
-          </select>
-
-          <select
-            value={sumberFilter}
-            onChange={(e) => setSumberFilter(e.target.value)}
-            aria-label="Filter sumber dana"
-            className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
-          >
-            <option value="">Semua Sumber Dana</option>
-            <option value="__UNSET__">{UNSET_SUMBER_LABEL}</option>
-            {allSumberOptions.map((nama) => (
-              <option key={nama} value={nama}>
-                {nama}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={kategoriFilter}
-            onChange={(e) => setKategoriFilter(e.target.value)}
-            aria-label="Filter kategori"
-            className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
-          >
-            <option value="">Semua Jenis Kategori</option>
-            <option value="__UNSET__">Belum Diverifikasi</option>
-            {masterKategori.map((k) => (
-              <option key={k.idKategori} value={k.namaKategori}>
-                {k.namaKategori} ({k.berlakuUntuk})
-              </option>
-            ))}
-          </select>
-
-          <div className="relative">
-            <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as BreakdownSortKey)}
-              aria-label="Urutkan rekap"
-              className="w-full min-w-0 pl-8 pr-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
-            >
-              <option value="amount-desc">Urut: Nominal Terbesar</option>
-              <option value="amount-asc">Urut: Nominal Terkecil</option>
-              <option value="count-desc">Urut: Transaksi Terbanyak</option>
-              <option value="name-asc">Urut: Nama (A → Z)</option>
-              <option value="name-desc">Urut: Nama (Z → A)</option>
-            </select>
-          </div>
-        </div>
-      </section>
+          </>
+        }
+        segmentedGroups={[
+          {
+            id: 'verif',
+            label: 'Status Verifikasi',
+            value: verifFilter,
+            onChange: (val) => setVerifFilter(val as AdminVerifFilterKey),
+            options: [
+              { value: 'ALL', label: 'Aktif (Tanpa Diabaikan)' },
+              {
+                value: 'VERIFIED',
+                label: 'Terverifikasi',
+                count: summary.verifStats.verifiedCount,
+                activeClass: 'bg-emerald-700 text-white border-emerald-800 shadow-xs',
+              },
+              {
+                value: 'UNVERIFIED',
+                label: 'Belum Diverifikasi',
+                count: summary.verifStats.unverifiedCount,
+                activeClass: 'bg-amber-600 text-white border-amber-700 shadow-xs',
+              },
+              {
+                value: 'IGNORED',
+                label: 'Diabaikan',
+                count: summary.verifStats.ignoredCount,
+                activeClass: 'bg-rose-700 text-white border-rose-800 shadow-xs',
+              },
+              {
+                value: 'ALL_RAW',
+                label: 'Semua Data',
+                count: summary.verifStats.totalCount,
+              },
+            ],
+          },
+          {
+            id: 'tipe',
+            label: 'Jenis Arus Kas',
+            value: tipeFilter,
+            onChange: (val) => setTipeFilter(val as 'ALL' | 'CR' | 'DB'),
+            options: [
+              { value: 'ALL', label: 'Semua' },
+              {
+                value: 'CR',
+                label: 'Dana Masuk (CR)',
+                activeClass: 'bg-emerald-700 text-white border-emerald-800 shadow-xs',
+              },
+              {
+                value: 'DB',
+                label: 'Dana Keluar (DB)',
+                activeClass: 'bg-slate-800 text-white border-slate-900 shadow-xs',
+              },
+            ],
+          },
+        ]}
+        sortLabel="Urutkan Daftar Rekap"
+        sortValue={sortBy}
+        onSortChange={(val) => setSortBy(val as BreakdownSortKey)}
+        sortOptions={[
+          { value: 'amount-desc', label: 'Nominal Terbesar' },
+          { value: 'amount-asc', label: 'Nominal Terkecil' },
+          { value: 'count-desc', label: 'Transaksi Terbanyak' },
+          { value: 'name-asc', label: 'Nama (A → Z)' },
+          { value: 'name-desc', label: 'Nama (Z → A)' },
+        ]}
+        sumberOptions={sumberCheckboxOptions}
+        selectedSumber={selectedSumberList}
+        onChangeSelectedSumber={setSelectedSumberList}
+        kategoriOptions={kategoriCheckboxOptions}
+        selectedKategori={selectedKategoriList}
+        onChangeSelectedKategori={setSelectedKategoriList}
+        activeFilterCount={activeFilterCount}
+        onResetFilters={resetAllFilters}
+        resultSummary={
+          <span className="tabular-nums">
+            Rekap di bawah menghitung{' '}
+            <strong className="text-slate-900">
+              {formatNumberId(summary.filteredTxCount)}
+            </strong>{' '}
+            transaksi ({formatNumberId(summary.countCr)} masuk ·{' '}
+            {formatNumberId(summary.countDb)} keluar)
+          </span>
+        }
+      />
 
       {/* 4 Kartu KPI Sesuai Filter Aktif */}
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -893,7 +902,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
         <article className="glass-panel rounded-2xl p-5 min-w-0">
           <div className="flex items-center justify-between gap-2 mb-2.5">
-            <p className="text-xs font-semibold text-slate-500">Dana Masuk Filter (CR)</p>
+            <p className="text-xs font-semibold text-slate-500">Dana Masuk Tersaring (CR)</p>
             <ArrowDownLeft className="w-4 h-4 text-emerald-700 shrink-0" />
           </div>
           <p className="text-lg sm:text-xl font-bold text-emerald-800 font-mono-tabular break-words">
@@ -907,7 +916,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
         <article className="glass-panel rounded-2xl p-5 min-w-0">
           <div className="flex items-center justify-between gap-2 mb-2.5">
-            <p className="text-xs font-semibold text-slate-500">Dana Keluar Filter (DB)</p>
+            <p className="text-xs font-semibold text-slate-500">Dana Keluar Tersaring (DB)</p>
             <ArrowUpRight className="w-4 h-4 text-sky-700 shrink-0" />
           </div>
           <p className="text-lg sm:text-xl font-bold text-slate-900 font-mono-tabular break-words">
@@ -954,7 +963,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 Dana Masuk per Sumber
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Termasuk transaksi CR tanpa sumber dana (opsional)
+                Termasuk transaksi CR tanpa sumber dana (klik untuk saring)
               </p>
             </div>
             <Landmark className="w-4 h-4 text-emerald-700 shrink-0 mt-1" />
@@ -966,28 +975,42 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </div>
           ) : (
             <div className="divide-y divide-slate-200/60 mt-1 flex-1">
-              {summary.rekapSumberMasuk.map((row) => (
-                <div key={row.label} className="py-3.5">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-                    <p className="text-sm font-semibold text-slate-800 break-words min-w-0">
-                      {row.label}
-                    </p>
-                    <p className="text-sm font-bold text-emerald-800 font-mono-tabular whitespace-nowrap">
-                      {formatRupiah(row.amount)}
-                    </p>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mt-1 tabular-nums">
-                    <span>{formatNumberId(row.count)} transaksi</span>
-                    <span>{row.sharePercent.toFixed(1)}%</span>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-slate-100 mt-2 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-teal-500"
-                      style={{ width: `${Math.min(100, row.sharePercent)}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
+              {summary.rekapSumberMasuk.map((row) => {
+                const target =
+                  row.label === UNSET_SUMBER_LABEL ? '__UNSET__' : row.label;
+                const isSelected = selectedSumberList.includes(target);
+                return (
+                  <button
+                    key={row.label}
+                    type="button"
+                    onClick={() => toggleSumberChip(target)}
+                    className={`w-full text-left py-3.5 px-2 -mx-2 rounded-xl transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-emerald-50/90 ring-1 ring-emerald-300'
+                        : 'hover:bg-slate-50/80'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                      <p className="text-sm font-semibold text-slate-800 break-words min-w-0">
+                        {row.label}
+                      </p>
+                      <p className="text-sm font-bold text-emerald-800 font-mono-tabular whitespace-nowrap">
+                        {formatRupiah(row.amount)}
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mt-1 tabular-nums">
+                      <span>{formatNumberId(row.count)} transaksi</span>
+                      <span>{row.sharePercent.toFixed(1)}%</span>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-slate-100 mt-2 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-teal-500"
+                        style={{ width: `${Math.min(100, row.sharePercent)}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
@@ -998,7 +1021,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <h2 className="text-base font-bold text-slate-900">
                 Dana Masuk per Kategori
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">Klasifikasi CR</p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Klasifikasi CR (warna terang · klik untuk saring)
+              </p>
             </div>
             <Layers className="w-4 h-4 text-teal-700 shrink-0 mt-1" />
           </div>
@@ -1010,18 +1035,35 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           ) : (
             <div className="divide-y divide-slate-200/60 mt-1 flex-1">
               {summary.rekapKategoriMasuk.map((row) => {
-                const style = getBadgeColorStyle(row.colorKey || 'teal');
+                const style = getBadgeColorStyle(row.colorKey || 'light-mint', 'light');
+                const isUnset =
+                  row.label === 'Belum Diverifikasi (Tanpa Kategori)' ||
+                  row.label === 'Ditolak / Diabaikan';
+                const target = isUnset ? '__UNSET__' : row.label;
+                const isSelected = selectedKategoriList.includes(target);
                 return (
-                  <div key={row.label} className="py-3.5">
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-                      <p className={`text-sm font-semibold break-words min-w-0 ${style.textClass}`}>
+                  <button
+                    key={row.label}
+                    type="button"
+                    onClick={() => toggleKategoriChip(target)}
+                    className={`w-full text-left py-3.5 px-2 -mx-2 rounded-xl transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-teal-50/90 ring-1 ring-teal-300'
+                        : 'hover:bg-slate-50/80'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-bold break-words ${style.pillClass}`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.dotClass}`} />
                         {row.label}
-                      </p>
+                      </span>
                       <p className="text-sm font-bold text-slate-900 font-mono-tabular whitespace-nowrap">
                         {formatRupiah(row.amount)}
                       </p>
                     </div>
-                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mt-1 tabular-nums">
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mt-1.5 tabular-nums">
                       <span>{formatNumberId(row.count)} transaksi</span>
                       <span>{row.sharePercent.toFixed(1)}%</span>
                     </div>
@@ -1031,7 +1073,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         style={{ width: `${Math.min(100, row.sharePercent)}%` }}
                       />
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -1044,7 +1086,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <h2 className="text-base font-bold text-slate-900">
                 Dana Keluar per Kategori
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">Klasifikasi DB</p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Klasifikasi DB (warna gelap · klik untuk saring)
+              </p>
             </div>
             <ArrowUpRight className="w-4 h-4 text-sky-700 shrink-0 mt-1" />
           </div>
@@ -1056,18 +1100,35 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           ) : (
             <div className="divide-y divide-slate-200/60 mt-1 flex-1">
               {summary.rekapKategoriKeluar.map((row) => {
-                const style = getBadgeColorStyle(row.colorKey || 'sky');
+                const style = getBadgeColorStyle(row.colorKey || 'dark-emerald', 'dark');
+                const isUnset =
+                  row.label === 'Belum Diverifikasi (Tanpa Kategori)' ||
+                  row.label === 'Ditolak / Diabaikan';
+                const target = isUnset ? '__UNSET__' : row.label;
+                const isSelected = selectedKategoriList.includes(target);
                 return (
-                  <div key={row.label} className="py-3.5">
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-                      <p className={`text-sm font-semibold break-words min-w-0 ${style.textClass}`}>
+                  <button
+                    key={row.label}
+                    type="button"
+                    onClick={() => toggleKategoriChip(target)}
+                    className={`w-full text-left py-3.5 px-2 -mx-2 rounded-xl transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-sky-50/90 ring-1 ring-sky-300'
+                        : 'hover:bg-slate-50/80'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-bold break-words ${style.pillClass}`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.dotClass}`} />
                         {row.label}
-                      </p>
+                      </span>
                       <p className="text-sm font-bold text-slate-900 font-mono-tabular whitespace-nowrap">
                         {formatRupiah(row.amount)}
                       </p>
                     </div>
-                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mt-1 tabular-nums">
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mt-1.5 tabular-nums">
                       <span>{formatNumberId(row.count)} transaksi</span>
                       <span>{row.sharePercent.toFixed(1)}%</span>
                     </div>
@@ -1077,7 +1138,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         style={{ width: `${Math.min(100, row.sharePercent)}%` }}
                       />
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>

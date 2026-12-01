@@ -372,6 +372,8 @@ export async function importMutasiBatch(params: {
   periodeMutasi: string;
   originalFileName: string;
   pdfBase64: string;
+  fileBase64?: string;
+  fileMimeType?: string;
   driveFolderId: string;
 }): Promise<{
   totalTerbaca: number;
@@ -389,6 +391,7 @@ export async function importMutasiBatch(params: {
     return callGasPost({
       action: 'importMutasiBatch',
       ...params,
+      fileBase64: params.fileBase64 || params.pdfBase64,
     });
   }
 
@@ -399,7 +402,15 @@ export async function importMutasiBatch(params: {
   const pad = (n: number) => String(n).padStart(2, '0');
   const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
   const noRek = (dataset.config.noRekeningBsi || '7777767407').replace(/[^0-9A-Za-z]/g, '');
-  const formattedName = `Mutasi_BSI_${noRek}_${params.periodeMutasi || 'PERIODE'}_${stamp}.pdf`;
+  const lowerOriginal = params.originalFileName.toLowerCase();
+  const ext = lowerOriginal.endsWith('.csv')
+    ? 'csv'
+    : lowerOriginal.endsWith('.xlsx')
+      ? 'xlsx'
+      : lowerOriginal.endsWith('.xls')
+        ? 'xls'
+        : 'pdf';
+  const formattedName = `Mutasi_BSI_${noRek}_${params.periodeMutasi || 'PERIODE'}_${stamp}.${ext}`;
   const nowIso = now.toISOString();
 
   let newCount = 0;
@@ -432,6 +443,12 @@ export async function importMutasiBatch(params: {
     existingSet.add(finalTxId);
     newCount++;
 
+    const autoKat = (tx.kategori || '').trim();
+    const autoSumber = tx.tipe === 'CR' ? (tx.sumberDana || '').trim() : '';
+    const autoKet = (tx.keterangan || '').trim();
+    const statusKlasifikasi: StatusKlasifikasi =
+      autoKat !== '' ? 'Sudah Diverifikasi' : 'Belum Diverifikasi';
+
     const newItem: MutasiTransaksi = {
       txId: finalTxId,
       periode: tx.periode,
@@ -442,10 +459,10 @@ export async function importMutasiBatch(params: {
       tipe: tx.tipe,
       nominal: tx.nominal,
       saldo: tx.saldo,
-      kategori: '',
-      sumberDana: '',
-      keterangan: '',
-      statusKlasifikasi: 'Belum Diverifikasi',
+      kategori: autoKat,
+      sumberDana: autoSumber,
+      keterangan: autoKet,
+      statusKlasifikasi,
       namaFileArsip: formattedName,
       driveFileId: '',
       createdAt: nowIso,
@@ -485,7 +502,7 @@ export async function importMutasiBatch(params: {
     linkDrive: '',
     insertedTransactions,
     logEntry,
-    message: `Import selesai: ${parts.join(', ')}.`,
+    message: `Impor selesai: ${parts.join(', ')}.`,
   };
 }
 
@@ -812,6 +829,106 @@ export async function saveMasterSumberDana(params: {
   }
   writeLocalDataset(dataset);
   return { item, message: 'Master sumber dana berhasil disimpan.' };
+}
+
+export async function batchSaveMasterKategori(params: {
+  adminCode: string;
+  items: Array<{
+    namaKategori: string;
+    berlakuUntuk: 'CR' | 'DB' | 'Keduanya';
+    warnaBadge: string;
+    aktif?: boolean;
+  }>;
+}): Promise<{ items: MasterKategori[]; skippedCount: number; message: string }> {
+  if (isLiveBackendConfigured()) {
+    return callGasPost({
+      action: 'batchSaveMasterKategori',
+      adminCode: params.adminCode,
+      items: params.items,
+    });
+  }
+
+  const dataset = readLocalDataset();
+  const existingNames = new Set(
+    dataset.masterKategori.map((k) => k.namaKategori.trim().toLowerCase())
+  );
+  const savedItems: MasterKategori[] = [];
+  let skippedCount = 0;
+
+  params.items.forEach((raw, idx) => {
+    const nama = raw.namaKategori.trim();
+    if (!nama) return;
+    if (existingNames.has(nama.toLowerCase())) {
+      skippedCount++;
+      return;
+    }
+    existingNames.add(nama.toLowerCase());
+    const item: MasterKategori = {
+      idKategori: `KAT-${Date.now().toString().slice(-5)}-${idx + 1}`,
+      namaKategori: nama,
+      berlakuUntuk: raw.berlakuUntuk || 'Keduanya',
+      warnaBadge: raw.warnaBadge || (raw.berlakuUntuk === 'DB' ? 'dark-emerald' : 'light-mint'),
+      aktif: raw.aktif !== undefined ? raw.aktif : true,
+    };
+    dataset.masterKategori.push(item);
+    savedItems.push(item);
+  });
+
+  writeLocalDataset(dataset);
+  const msg =
+    skippedCount > 0
+      ? `${savedItems.length} kategori baru berhasil ditambahkan sekaligus (${skippedCount} nama sudah ada dilewati).`
+      : `${savedItems.length} kategori baru berhasil ditambahkan sekaligus.`;
+  return { items: savedItems, skippedCount, message: msg };
+}
+
+export async function batchSaveMasterSumberDana(params: {
+  adminCode: string;
+  items: Array<{
+    namaSumber: string;
+    keterangan?: string;
+    aktif?: boolean;
+  }>;
+}): Promise<{ items: MasterSumberDana[]; skippedCount: number; message: string }> {
+  if (isLiveBackendConfigured()) {
+    return callGasPost({
+      action: 'batchSaveMasterSumberDana',
+      adminCode: params.adminCode,
+      items: params.items,
+    });
+  }
+
+  const dataset = readLocalDataset();
+  const existingNames = new Set(
+    dataset.masterSumberDana.map((s) => s.namaSumber.trim().toLowerCase())
+  );
+  const savedItems: MasterSumberDana[] = [];
+  let skippedCount = 0;
+
+  params.items.forEach((raw, idx) => {
+    const nama = raw.namaSumber.trim();
+    if (!nama) return;
+    if (existingNames.has(nama.toLowerCase())) {
+      skippedCount++;
+      return;
+    }
+    existingNames.add(nama.toLowerCase());
+    const item: MasterSumberDana = {
+      idSumber: `SBR-${Date.now().toString().slice(-5)}-${idx + 1}`,
+      namaSumber: nama,
+      keterangan: (raw.keterangan || '').trim(),
+      aktif: raw.aktif !== undefined ? raw.aktif : true,
+    };
+    dataset.masterSumberDana.push(item);
+    savedItems.push(item);
+  });
+
+  writeLocalDataset(dataset);
+  const msg =
+    skippedCount > 0
+      ? `${savedItems.length} sumber dana baru berhasil ditambahkan sekaligus (${skippedCount} nama sudah ada dilewati).`
+      : `${savedItems.length} sumber dana baru berhasil ditambahkan sekaligus.`;
+  return { items: savedItems, skippedCount, message: msg };
 }
 
 export async function saveAppConfig(params: {

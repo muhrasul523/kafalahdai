@@ -560,6 +560,8 @@ export default function App() {
     periodeMutasi: string;
     originalFileName: string;
     pdfBase64: string;
+    fileBase64?: string;
+    fileMimeType?: string;
     driveFolderId: string;
   }) => {
     const res = await api.importMutasiBatch({
@@ -584,13 +586,12 @@ export default function App() {
         ...prev,
         logUploadPdf: [res.logEntry, ...prev.logUploadPdf],
       }));
-      // Sinkronkan diam-diam di background bila backend lama tidak mengembalikan insertedTransactions
       if (res.transaksiBaru > 0) {
         void loadData({ silent: true });
       }
     }
 
-    pushToast('success', 'Import Mutasi PDF Selesai', res.message);
+    pushToast('success', 'Impor Mutasi Selesai', res.message);
     return res;
   };
 
@@ -835,17 +836,76 @@ export default function App() {
     }
   };
 
+  const handleBatchSaveKategori = async (
+    items: Array<{
+      namaKategori: string;
+      berlakuUntuk: BerlakuUntuk;
+      warnaBadge: string;
+      aktif?: boolean;
+    }>
+  ) => {
+    try {
+      const res = await api.batchSaveMasterKategori({
+        adminCode,
+        items,
+      });
+      if (res.items.length > 0) {
+        updateDatasetOptimistic((prev) => ({
+          ...prev,
+          masterKategori: [...prev.masterKategori, ...res.items],
+        }));
+      }
+      pushToast('success', 'Kategori Ditambahkan Sekaligus', res.message);
+    } catch (err) {
+      pushToast(
+        'error',
+        'Gagal menambahkan kategori sekaligus',
+        err instanceof Error ? err.message : undefined
+      );
+      throw err;
+    }
+  };
+
+  const handleBatchSaveSumberDana = async (
+    items: Array<{
+      namaSumber: string;
+      keterangan?: string;
+      aktif?: boolean;
+    }>
+  ) => {
+    try {
+      const res = await api.batchSaveMasterSumberDana({
+        adminCode,
+        items,
+      });
+      if (res.items.length > 0) {
+        updateDatasetOptimistic((prev) => ({
+          ...prev,
+          masterSumberDana: [...prev.masterSumberDana, ...res.items],
+        }));
+      }
+      pushToast('success', 'Sumber Dana Ditambahkan Sekaligus', res.message);
+    } catch (err) {
+      pushToast(
+        'error',
+        'Gagal menambahkan sumber dana sekaligus',
+        err instanceof Error ? err.message : undefined
+      );
+      throw err;
+    }
+  };
+
   const publicNavItems: Array<{ key: PublicTab; label: string }> = [
-    { key: 'dashboard', label: 'Dashboard' },
+    { key: 'dashboard', label: 'Beranda' },
     { key: 'rekap-kafalah', label: 'Rekap Kafalah' },
     { key: 'transaksi', label: 'Mutasi Transaksi' },
     { key: 'kebutuhan', label: 'Kebutuhan Kafalah' },
   ];
 
   const adminNavItems: Array<{ key: AdminTab; label: string }> = [
-    { key: 'dashboard', label: 'Dashboard Admin' },
+    { key: 'dashboard', label: 'Beranda Admin' },
     { key: 'rekap-kafalah', label: 'Rekap Kafalah' },
-    { key: 'import-pdf', label: 'Import PDF' },
+    { key: 'import-pdf', label: 'Impor Mutasi' },
     {
       key: 'kelola-transaksi',
       label:
@@ -925,21 +985,15 @@ export default function App() {
                 })}
           </nav>
 
-          {/* Zona 3: Status Role & Aksi Keluar */}
+          {/* Zona 3: Sinkronisasi & Aksi Keluar Admin */}
           <div className="flex items-center gap-2 shrink-0">
             {role === 'public' ? (
-              <div className="flex items-center gap-1.5">
-                {refreshing && (
-                  <RefreshCw
-                    aria-label="Menyinkronkan data di latar belakang"
-                    className="w-3.5 h-3.5 text-emerald-700 animate-spin"
-                  />
-                )}
-                <span className="text-[11px] sm:text-xs font-semibold text-slate-500 whitespace-nowrap">
-                  <span className="sm:hidden">Mode Publik</span>
-                  <span className="hidden sm:inline">Mode Publik (Lihat Saja)</span>
-                </span>
-              </div>
+              refreshing ? (
+                <RefreshCw
+                  aria-label="Menyinkronkan data di latar belakang"
+                  className="w-3.5 h-3.5 text-emerald-700 animate-spin"
+                />
+              ) : null
             ) : (
               <div className="flex items-center gap-1.5 sm:gap-2.5">
                 <span className="hidden xl:inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 whitespace-nowrap">
@@ -1087,6 +1141,8 @@ export default function App() {
             {adminTab === 'import-pdf' && (
               <AdminImportPdfView
                 config={dataset.config}
+                masterKategori={dataset.masterKategori}
+                masterSumberDana={dataset.masterSumberDana}
                 logUploadList={dataset.logUploadPdf}
                 onCheckDuplicates={handleCheckDuplicates}
                 onImportBatch={handleImportBatch}
@@ -1132,7 +1188,9 @@ export default function App() {
                 onUploadLogo={handleUploadLogo}
                 onUpdateAdminCode={handleUpdateAdminCode}
                 onSaveKategori={handleSaveKategori}
+                onBatchSaveKategori={handleBatchSaveKategori}
                 onSaveSumberDana={handleSaveSumberDana}
+                onBatchSaveSumberDana={handleBatchSaveSumberDana}
               />
             )}
           </>

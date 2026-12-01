@@ -90,8 +90,8 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
         </div>
 
         <p className="text-sm text-slate-600 leading-relaxed mb-5">
-          Masukkan Kode Akses Admin untuk mengelola import mutasi PDF BSI, klasifikasi
-          transaksi, kebutuhan kafalah bulanan, dan pengaturan sistem.
+          Masukkan Kode Akses Admin untuk mengelola impor mutasi rekening BSI (CSV, Excel,
+          PDF), verifikasi transaksi, kebutuhan kafalah bulanan, dan pengaturan sistem.
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-4">

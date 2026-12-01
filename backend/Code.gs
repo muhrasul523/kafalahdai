@@ -143,22 +143,41 @@ function setupDatabase() {
     styleHeaderRow_(sheet, headers.length);
   });
 
-  // 1. Seed Master_Kategori jika masih kosong
+  // 1. Seed Master_Kategori jika masih kosong (dengan palet 15 Warna Terang CR & 15 Warna Gelap DB)
   var kategoriSheet = ss.getSheetByName(SHEET_NAMES.KATEGORI);
   if (kategoriSheet.getLastRow() <= 1) {
     var defaultKategori = [
-      { ID_Kategori: 'KAT-001', Nama_Kategori: 'Kafalah Dai', Berlaku_Untuk: 'DB', Warna_Badge: 'emerald', Aktif: true },
-      { ID_Kategori: 'KAT-002', Nama_Kategori: 'Kafalah Daiyah', Berlaku_Untuk: 'DB', Warna_Badge: 'teal', Aktif: true },
-      { ID_Kategori: 'KAT-003', Nama_Kategori: 'Support / Bantuan Dai', Berlaku_Untuk: 'DB', Warna_Badge: 'sky', Aktif: true },
-      { ID_Kategori: 'KAT-004', Nama_Kategori: 'Operasional', Berlaku_Untuk: 'DB', Warna_Badge: 'amber', Aktif: true },
-      { ID_Kategori: 'KAT-005', Nama_Kategori: 'Biaya Admin / Pajak', Berlaku_Untuk: 'DB', Warna_Badge: 'slate', Aktif: true },
-      { ID_Kategori: 'KAT-006', Nama_Kategori: 'Donasi / Infak Dai', Berlaku_Untuk: 'CR', Warna_Badge: 'emerald', Aktif: true },
-      { ID_Kategori: 'KAT-007', Nama_Kategori: 'Setoran Lembaga / Unit', Berlaku_Untuk: 'CR', Warna_Badge: 'teal', Aktif: true },
-      { ID_Kategori: 'KAT-008', Nama_Kategori: 'Pemindahan Dana', Berlaku_Untuk: 'Keduanya', Warna_Badge: 'blue', Aktif: true },
-      { ID_Kategori: 'KAT-009', Nama_Kategori: 'Dana Talangan / Pinjaman', Berlaku_Untuk: 'Keduanya', Warna_Badge: 'indigo', Aktif: true },
-      { ID_Kategori: 'KAT-010', Nama_Kategori: 'Bagi Hasil Bank', Berlaku_Untuk: 'CR', Warna_Badge: 'cyan', Aktif: true }
+      { ID_Kategori: 'KAT-001', Nama_Kategori: 'Kafalah Dai', Berlaku_Untuk: 'DB', Warna_Badge: 'dark-emerald', Aktif: true },
+      { ID_Kategori: 'KAT-002', Nama_Kategori: 'Kafalah Daiyah', Berlaku_Untuk: 'DB', Warna_Badge: 'dark-teal', Aktif: true },
+      { ID_Kategori: 'KAT-003', Nama_Kategori: 'Support / Bantuan Dai', Berlaku_Untuk: 'DB', Warna_Badge: 'dark-ocean', Aktif: true },
+      { ID_Kategori: 'KAT-004', Nama_Kategori: 'Operasional', Berlaku_Untuk: 'DB', Warna_Badge: 'dark-bronze', Aktif: true },
+      { ID_Kategori: 'KAT-005', Nama_Kategori: 'Biaya Admin Bank', Berlaku_Untuk: 'DB', Warna_Badge: 'dark-charcoal', Aktif: true },
+      { ID_Kategori: 'KAT-006', Nama_Kategori: 'Pajak Bank', Berlaku_Untuk: 'DB', Warna_Badge: 'dark-maroon', Aktif: true },
+      { ID_Kategori: 'KAT-007', Nama_Kategori: 'Donasi / Infak Dai', Berlaku_Untuk: 'CR', Warna_Badge: 'light-mint', Aktif: true },
+      { ID_Kategori: 'KAT-008', Nama_Kategori: 'Setoran Lembaga / Unit', Berlaku_Untuk: 'CR', Warna_Badge: 'light-teal', Aktif: true },
+      { ID_Kategori: 'KAT-009', Nama_Kategori: 'Pemindahan Dana', Berlaku_Untuk: 'Keduanya', Warna_Badge: 'light-blue', Aktif: true },
+      { ID_Kategori: 'KAT-010', Nama_Kategori: 'Dana Talangan / Pinjaman', Berlaku_Untuk: 'Keduanya', Warna_Badge: 'light-indigo', Aktif: true },
+      { ID_Kategori: 'KAT-011', Nama_Kategori: 'Bagi Hasil Bank', Berlaku_Untuk: 'CR', Warna_Badge: 'light-cyan', Aktif: true }
     ];
     appendObjectsByHeader_(kategoriSheet, defaultKategori);
+  } else {
+    // Pastikan 3 kategori paten BSI tersedia tanpa mengubah kategori lama milik admin
+    var existingKatNames = {};
+    readSheetAsObjects_(kategoriSheet).forEach(function (row) {
+      var nm = String(row.Nama_Kategori || '').trim().toLowerCase();
+      if (nm) existingKatNames[nm] = true;
+    });
+    var patenDefaults = [
+      { ID_Kategori: 'KAT-PATEN-ADM', Nama_Kategori: 'Biaya Admin Bank', Berlaku_Untuk: 'DB', Warna_Badge: 'dark-charcoal', Aktif: true },
+      { ID_Kategori: 'KAT-PATEN-PJK', Nama_Kategori: 'Pajak Bank', Berlaku_Untuk: 'DB', Warna_Badge: 'dark-maroon', Aktif: true },
+      { ID_Kategori: 'KAT-PATEN-BGH', Nama_Kategori: 'Bagi Hasil Bank', Berlaku_Untuk: 'CR', Warna_Badge: 'light-cyan', Aktif: true }
+    ];
+    var missingPaten = patenDefaults.filter(function (item) {
+      return !existingKatNames[item.Nama_Kategori.toLowerCase()];
+    });
+    if (missingPaten.length > 0) {
+      appendObjectsByHeader_(kategoriSheet, missingPaten);
+    }
   }
 
   // 2. Seed Master_Sumber_Dana jika masih kosong
@@ -317,9 +336,19 @@ function doPost(e) {
           return handleSaveMasterKategori_(payload);
         });
 
+      case 'batchSaveMasterKategori':
+        return withScriptLock_(function () {
+          return handleBatchSaveMasterKategori_(payload);
+        });
+
       case 'saveMasterSumberDana':
         return withScriptLock_(function () {
           return handleSaveMasterSumberDana_(payload);
+        });
+
+      case 'batchSaveMasterSumberDana':
+        return withScriptLock_(function () {
+          return handleBatchSaveMasterSumberDana_(payload);
         });
 
       case 'saveAppConfig':
@@ -618,36 +647,40 @@ function handleImportMutasiBatch_(payload) {
 
   var periodeMutasi = normalizePeriode_(payload.periodeMutasi || (items[0] && items[0].periode) || '');
   var noRek = String(configMap.no_rekening_bsi || NO_REKENING_BSI).replace(/[^0-9A-Za-z]/g, '') || '7777767407';
-  var originalFileName = String(payload.originalFileName || 'Mutasi_BSI.pdf');
+  var originalFileName = String(payload.originalFileName || 'Mutasi_BSI.csv');
   var tz = Session.getScriptTimeZone() || 'Asia/Makassar';
   var stamp = Utilities.formatDate(new Date(), tz, 'yyyyMMdd_HHmmss');
-  var formattedArchiveName = 'Mutasi_BSI_' + noRek + '_' + (periodeMutasi || 'PERIODE') + '_' + stamp + '.pdf';
+
+  // Deteksi ekstensi & MIME asli file mutasi (CSV, XLSX, XLS, atau PDF)
+  var fileInfo = resolveStatementFileMeta_(originalFileName, payload.fileMimeType);
+  var formattedArchiveName = 'Mutasi_BSI_' + noRek + '_' + (periodeMutasi || 'PERIODE') + '_' + stamp + '.' + fileInfo.ext;
 
   var driveFileId = '';
   var driveFileUrl = '';
 
-  // Simpan file PDF ke Google Drive apabila dikirim dalam Base64
-  if (payload.pdfBase64) {
+  // Simpan file mutasi asli (CSV / Excel / PDF) ke Google Drive apabila dikirim dalam Base64
+  var rawBase64Payload = payload.fileBase64 || payload.pdfBase64 || '';
+  if (rawBase64Payload) {
     var folderInput = String(payload.driveFolderId || configMap.drive_folder_id || DEFAULT_DRIVE_FOLDER_ID || '').trim();
     var folderId = extractDriveFolderId_(folderInput);
 
-    var cleanPdfBase64 = String(payload.pdfBase64);
-    if (cleanPdfBase64.indexOf(',') > -1) {
-      cleanPdfBase64 = cleanPdfBase64.split(',')[1];
+    var cleanBase64 = String(rawBase64Payload);
+    if (cleanBase64.indexOf(',') > -1) {
+      cleanBase64 = cleanBase64.split(',')[1];
     }
-    var pdfBytes = Utilities.base64Decode(cleanPdfBase64);
-    var pdfBlob = Utilities.newBlob(pdfBytes, 'application/pdf', formattedArchiveName);
+    var fileBytes = Utilities.base64Decode(cleanBase64);
+    var archiveBlob = Utilities.newBlob(fileBytes, fileInfo.mimeType, formattedArchiveName);
 
-    var pdfFile;
+    var archiveFile;
     if (folderId) {
       var targetFolder = DriveApp.getFolderById(folderId);
-      pdfFile = targetFolder.createFile(pdfBlob);
+      archiveFile = targetFolder.createFile(archiveBlob);
     } else {
-      pdfFile = DriveApp.createFile(pdfBlob);
+      archiveFile = DriveApp.createFile(archiveBlob);
     }
 
-    driveFileId = pdfFile.getId();
-    driveFileUrl = pdfFile.getUrl();
+    driveFileId = archiveFile.getId();
+    driveFileUrl = archiveFile.getUrl();
   }
 
   var existingIds = getExistingTxIdSet_(mutasiSheet);
@@ -1279,6 +1312,153 @@ function handleSaveMasterSumberDana_(payload) {
   };
 }
 
+/**
+ * Menambahkan banyak Master Kategori sekaligus dalam satu operasi tulis Spreadsheet
+ */
+function handleBatchSaveMasterKategori_(payload) {
+  var ss = ensureInitializedSpreadsheet_();
+  assertAdminAuth_(ss, payload.adminCode);
+
+  var sheet = ss.getSheetByName(SHEET_NAMES.KATEGORI);
+  ensureHeaders_(sheet, SHEET_SCHEMAS.Master_Kategori);
+
+  var items = Array.isArray(payload.items) ? payload.items : [];
+  if (items.length === 0) {
+    throw new Error('Daftar kategori yang akan disimpan masih kosong.');
+  }
+
+  var existingRows = readSheetAsObjects_(sheet);
+  var existingNames = {};
+  existingRows.forEach(function (r) {
+    var nm = String(r.Nama_Kategori || '').trim().toLowerCase();
+    if (nm) existingNames[nm] = true;
+  });
+
+  var rowsToInsert = [];
+  var savedItems = [];
+  var skippedCount = 0;
+  var baseStamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'Asia/Makassar', 'HHmmss');
+
+  items.forEach(function (raw, idx) {
+    var nama = String((raw && raw.namaKategori) || '').trim();
+    if (!nama) return;
+    if (existingNames[nama.toLowerCase()]) {
+      skippedCount++;
+      return;
+    }
+
+    var berlaku = normalizeBerlakuUntuk_(raw.berlakuUntuk);
+    var warna = String(raw.warnaBadge || (berlaku === 'DB' ? 'dark-emerald' : 'light-mint')).trim();
+    var aktif = toBoolean_(raw.aktif, true);
+    var idKat = 'KAT-' + baseStamp + '-' + ('0' + (idx + 1)).slice(-2) + Math.floor(Math.random() * 90 + 10);
+
+    existingNames[nama.toLowerCase()] = true;
+    rowsToInsert.push({
+      ID_Kategori: idKat,
+      Nama_Kategori: nama,
+      Berlaku_Untuk: berlaku,
+      Warna_Badge: warna,
+      Aktif: aktif
+    });
+
+    savedItems.push({
+      idKategori: idKat,
+      namaKategori: nama,
+      berlakuUntuk: berlaku,
+      warnaBadge: warna,
+      aktif: aktif
+    });
+  });
+
+  if (rowsToInsert.length > 0) {
+    appendObjectsByHeader_(sheet, rowsToInsert);
+  }
+
+  var msg = savedItems.length + ' kategori baru berhasil ditambahkan sekaligus.';
+  if (skippedCount > 0) {
+    msg += ' (' + skippedCount + ' nama yang sudah ada dilewati.)';
+  }
+
+  return {
+    success: true,
+    items: savedItems,
+    skippedCount: skippedCount,
+    message: msg
+  };
+}
+
+/**
+ * Menambahkan banyak Master Sumber Dana sekaligus dalam satu operasi tulis Spreadsheet
+ */
+function handleBatchSaveMasterSumberDana_(payload) {
+  var ss = ensureInitializedSpreadsheet_();
+  assertAdminAuth_(ss, payload.adminCode);
+
+  var sheet = ss.getSheetByName(SHEET_NAMES.SUMBER_DANA);
+  ensureHeaders_(sheet, SHEET_SCHEMAS.Master_Sumber_Dana);
+
+  var items = Array.isArray(payload.items) ? payload.items : [];
+  if (items.length === 0) {
+    throw new Error('Daftar sumber dana yang akan disimpan masih kosong.');
+  }
+
+  var existingRows = readSheetAsObjects_(sheet);
+  var existingNames = {};
+  existingRows.forEach(function (r) {
+    var nm = String(r.Nama_Sumber || '').trim().toLowerCase();
+    if (nm) existingNames[nm] = true;
+  });
+
+  var rowsToInsert = [];
+  var savedItems = [];
+  var skippedCount = 0;
+  var baseStamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'Asia/Makassar', 'HHmmss');
+
+  items.forEach(function (raw, idx) {
+    var nama = String((raw && raw.namaSumber) || '').trim();
+    if (!nama) return;
+    if (existingNames[nama.toLowerCase()]) {
+      skippedCount++;
+      return;
+    }
+
+    var ket = String((raw && raw.keterangan) || '').trim();
+    var aktif = toBoolean_(raw.aktif, true);
+    var idSbr = 'SBR-' + baseStamp + '-' + ('0' + (idx + 1)).slice(-2) + Math.floor(Math.random() * 90 + 10);
+
+    existingNames[nama.toLowerCase()] = true;
+    rowsToInsert.push({
+      ID_Sumber: idSbr,
+      Nama_Sumber: nama,
+      Keterangan: ket,
+      Aktif: aktif
+    });
+
+    savedItems.push({
+      idSumber: idSbr,
+      namaSumber: nama,
+      keterangan: ket,
+      aktif: aktif
+    });
+  });
+
+  if (rowsToInsert.length > 0) {
+    appendObjectsByHeader_(sheet, rowsToInsert);
+  }
+
+  var msg = savedItems.length + ' sumber dana baru berhasil ditambahkan sekaligus.';
+  if (skippedCount > 0) {
+    msg += ' (' + skippedCount + ' nama yang sudah ada dilewati.)';
+  }
+
+  return {
+    success: true,
+    items: savedItems,
+    skippedCount: skippedCount,
+    message: msg
+  };
+}
+
 function handleSaveAppConfig_(payload) {
   var ss = ensureInitializedSpreadsheet_();
   assertAdminAuth_(ss, payload.adminCode);
@@ -1614,6 +1794,21 @@ function guessExtensionFromMime_(mimeType, fileName) {
   if (lowerMime.indexOf('jpeg') > -1 || lowerMime.indexOf('jpg') > -1) return 'jpg';
   var parts = String(fileName || '').split('.');
   return parts.length > 1 ? parts[parts.length - 1].toLowerCase() : 'png';
+}
+
+function resolveStatementFileMeta_(fileName, rawMime) {
+  var lowerName = String(fileName || '').toLowerCase();
+  var lowerMime = String(rawMime || '').toLowerCase();
+  if (lowerName.slice(-4) === '.csv' || lowerMime.indexOf('csv') > -1) {
+    return { ext: 'csv', mimeType: 'text/csv' };
+  }
+  if (lowerName.slice(-5) === '.xlsx' || lowerMime.indexOf('spreadsheetml') > -1) {
+    return { ext: 'xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
+  }
+  if (lowerName.slice(-4) === '.xls' || lowerMime.indexOf('ms-excel') > -1) {
+    return { ext: 'xls', mimeType: 'application/vnd.ms-excel' };
+  }
+  return { ext: 'pdf', mimeType: 'application/pdf' };
 }
 
 function normalizePeriode_(val) {
