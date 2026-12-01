@@ -921,7 +921,7 @@ export default function App() {
     <div className="min-h-screen flex flex-col overflow-x-clip">
       {/* Header Tunggal Frosted Glass (Anti-Overlap Mobile & Desktop) */}
       <header className="sticky top-0 z-40 glass-header">
-        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-3 sm:gap-5">
+        <div className="w-full lg:w-[95%] mx-auto px-3.5 sm:px-5 lg:px-0 h-14 sm:h-16 flex items-center justify-between gap-3 sm:gap-5">
           {/* Zona 1: Brand & Logo Interaktif */}
           <button
             type="button"
@@ -929,7 +929,7 @@ export default function App() {
             title={
               role === 'public'
                 ? 'Klik logo untuk masuk Mode Admin'
-                : 'Kembali ke Dashboard Admin'
+                : 'Kembali ke Beranda Admin'
             }
             className="flex items-center gap-2.5 sm:gap-3 text-left group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/30 rounded-xl pr-1 py-1 cursor-pointer min-w-0"
           >
@@ -1067,7 +1067,7 @@ export default function App() {
       </header>
 
       {/* Konten Utama */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-8">
+      <main className="flex-1 w-full lg:w-[95%] mx-auto px-3.5 sm:px-5 lg:px-0 py-5 sm:py-7">
         {role === 'public' ? (
           <>
             {publicTab === 'dashboard' && (
@@ -1199,7 +1199,7 @@ export default function App() {
 
       {/* Footer Minimalis Bersih */}
       <footer className="border-t border-slate-200/70 bg-white/75">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5 flex flex-col sm:flex-row items-center justify-between gap-1.5 text-xs text-slate-500 text-center sm:text-left">
+        <div className="w-full lg:w-[95%] mx-auto px-4 sm:px-5 lg:px-0 py-4 sm:py-5 flex flex-col sm:flex-row items-center justify-between gap-1.5 text-xs text-slate-500 text-center sm:text-left">
           <p>
             Sistem Manajemen Kafalah Dai &amp; Mutasi Rekening · {dataset.config.namaLembaga}
           </p>
