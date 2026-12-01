@@ -72,13 +72,15 @@ var SHEET_SCHEMAS = {
     'Nama_Kategori',
     'Berlaku_Untuk',
     'Warna_Badge',
-    'Aktif'
+    'Aktif',
+    'Urutan'
   ],
   Master_Sumber_Dana: [
     'ID_Sumber',
     'Nama_Sumber',
     'Keterangan',
-    'Aktif'
+    'Aktif',
+    'Urutan'
   ],
   Log_Upload_PDF: [
     'ID_Log',
@@ -147,25 +149,29 @@ function setupDatabase() {
   var kategoriSheet = ss.getSheetByName(SHEET_NAMES.KATEGORI);
   if (kategoriSheet.getLastRow() <= 1) {
     var defaultKategori = [
-      { ID_Kategori: 'KAT-001', Nama_Kategori: 'Kafalah Dai', Berlaku_Untuk: 'DB', Warna_Badge: 'dark-emerald', Aktif: true },
-      { ID_Kategori: 'KAT-002', Nama_Kategori: 'Kafalah Daiyah', Berlaku_Untuk: 'DB', Warna_Badge: 'dark-teal', Aktif: true },
-      { ID_Kategori: 'KAT-003', Nama_Kategori: 'Support / Bantuan Dai', Berlaku_Untuk: 'DB', Warna_Badge: 'dark-ocean', Aktif: true },
-      { ID_Kategori: 'KAT-004', Nama_Kategori: 'Operasional', Berlaku_Untuk: 'DB', Warna_Badge: 'dark-bronze', Aktif: true },
-      { ID_Kategori: 'KAT-005', Nama_Kategori: 'Biaya Admin Bank', Berlaku_Untuk: 'DB', Warna_Badge: 'dark-charcoal', Aktif: true },
-      { ID_Kategori: 'KAT-006', Nama_Kategori: 'Pajak Bank', Berlaku_Untuk: 'DB', Warna_Badge: 'dark-maroon', Aktif: true },
-      { ID_Kategori: 'KAT-007', Nama_Kategori: 'Donasi / Infak Dai', Berlaku_Untuk: 'CR', Warna_Badge: 'light-mint', Aktif: true },
-      { ID_Kategori: 'KAT-008', Nama_Kategori: 'Setoran Lembaga / Unit', Berlaku_Untuk: 'CR', Warna_Badge: 'light-teal', Aktif: true },
-      { ID_Kategori: 'KAT-009', Nama_Kategori: 'Pemindahan Dana', Berlaku_Untuk: 'Keduanya', Warna_Badge: 'light-blue', Aktif: true },
-      { ID_Kategori: 'KAT-010', Nama_Kategori: 'Dana Talangan / Pinjaman', Berlaku_Untuk: 'Keduanya', Warna_Badge: 'light-indigo', Aktif: true },
-      { ID_Kategori: 'KAT-011', Nama_Kategori: 'Bagi Hasil Bank', Berlaku_Untuk: 'CR', Warna_Badge: 'light-cyan', Aktif: true }
+      { ID_Kategori: 'KAT-001', Nama_Kategori: 'Kafalah Dai', Berlaku_Untuk: 'DB', Warna_Badge: 'dark-emerald', Aktif: true, Urutan: 1 },
+      { ID_Kategori: 'KAT-002', Nama_Kategori: 'Kafalah Daiyah', Berlaku_Untuk: 'DB', Warna_Badge: 'dark-teal', Aktif: true, Urutan: 2 },
+      { ID_Kategori: 'KAT-003', Nama_Kategori: 'Support / Bantuan Dai', Berlaku_Untuk: 'DB', Warna_Badge: 'dark-ocean', Aktif: true, Urutan: 3 },
+      { ID_Kategori: 'KAT-004', Nama_Kategori: 'Operasional', Berlaku_Untuk: 'DB', Warna_Badge: 'dark-bronze', Aktif: true, Urutan: 4 },
+      { ID_Kategori: 'KAT-005', Nama_Kategori: 'Biaya Admin Bank', Berlaku_Untuk: 'DB', Warna_Badge: 'dark-charcoal', Aktif: true, Urutan: 5 },
+      { ID_Kategori: 'KAT-006', Nama_Kategori: 'Pajak Bank', Berlaku_Untuk: 'DB', Warna_Badge: 'dark-maroon', Aktif: true, Urutan: 6 },
+      { ID_Kategori: 'KAT-007', Nama_Kategori: 'Donasi / Infak Dai', Berlaku_Untuk: 'CR', Warna_Badge: 'light-mint', Aktif: true, Urutan: 7 },
+      { ID_Kategori: 'KAT-008', Nama_Kategori: 'Setoran Lembaga / Unit', Berlaku_Untuk: 'CR', Warna_Badge: 'light-teal', Aktif: true, Urutan: 8 },
+      { ID_Kategori: 'KAT-009', Nama_Kategori: 'Pemindahan Dana', Berlaku_Untuk: 'Keduanya', Warna_Badge: 'light-blue', Aktif: true, Urutan: 9 },
+      { ID_Kategori: 'KAT-010', Nama_Kategori: 'Dana Talangan / Pinjaman', Berlaku_Untuk: 'Keduanya', Warna_Badge: 'light-indigo', Aktif: true, Urutan: 10 },
+      { ID_Kategori: 'KAT-011', Nama_Kategori: 'Bagi Hasil Bank', Berlaku_Untuk: 'CR', Warna_Badge: 'light-cyan', Aktif: true, Urutan: 11 }
     ];
     appendObjectsByHeader_(kategoriSheet, defaultKategori);
   } else {
     // Pastikan 3 kategori paten BSI tersedia tanpa mengubah kategori lama milik admin
+    var existingKatRows = readSheetAsObjects_(kategoriSheet);
     var existingKatNames = {};
-    readSheetAsObjects_(kategoriSheet).forEach(function (row) {
+    var maxKatOrder = existingKatRows.length;
+    existingKatRows.forEach(function (row) {
       var nm = String(row.Nama_Kategori || '').trim().toLowerCase();
       if (nm) existingKatNames[nm] = true;
+      var u = toNumber_(row.Urutan);
+      if (u > maxKatOrder) maxKatOrder = u;
     });
     var patenDefaults = [
       { ID_Kategori: 'KAT-PATEN-ADM', Nama_Kategori: 'Biaya Admin Bank', Berlaku_Untuk: 'DB', Warna_Badge: 'dark-charcoal', Aktif: true },
@@ -174,6 +180,9 @@ function setupDatabase() {
     ];
     var missingPaten = patenDefaults.filter(function (item) {
       return !existingKatNames[item.Nama_Kategori.toLowerCase()];
+    }).map(function (item, idx) {
+      item.Urutan = maxKatOrder + idx + 1;
+      return item;
     });
     if (missingPaten.length > 0) {
       appendObjectsByHeader_(kategoriSheet, missingPaten);
@@ -184,13 +193,13 @@ function setupDatabase() {
   var sumberSheet = ss.getSheetByName(SHEET_NAMES.SUMBER_DANA);
   if (sumberSheet.getLastRow() <= 1) {
     var defaultSumber = [
-      { ID_Sumber: 'SBR-001', Nama_Sumber: 'DPP / DUWD', Keterangan: 'Alokasi dana pusat dari DPP / DUWD', Aktif: true },
-      { ID_Sumber: 'SBR-002', Nama_Sumber: 'DPW / DPD Daerah', Keterangan: 'Setoran kafalah dari wilayah dan daerah', Aktif: true },
-      { ID_Sumber: 'SBR-003', Nama_Sumber: 'WIZ (Wahdah Inspirasi Zakat)', Keterangan: 'Penyaluran dana dari Wahdah Inspirasi Zakat', Aktif: true },
-      { ID_Sumber: 'SBR-004', Nama_Sumber: 'Amal Usaha / Unit Bisnis', Keterangan: 'Kontribusi unit amal usaha lembaga', Aktif: true },
-      { ID_Sumber: 'SBR-005', Nama_Sumber: 'Donatur Perorangan', Keterangan: 'Donasi dan infak donatur individu', Aktif: true },
-      { ID_Sumber: 'SBR-006', Nama_Sumber: 'Lembaga / Mitra', Keterangan: 'Kerjasama dan bantuan lembaga mitra', Aktif: true },
-      { ID_Sumber: 'SBR-007', Nama_Sumber: 'Bank / Bagi Hasil', Keterangan: 'Bagi hasil atau bonus tabungan rekening BSI', Aktif: true }
+      { ID_Sumber: 'SBR-001', Nama_Sumber: 'DPP / DUWD', Keterangan: 'Alokasi dana pusat dari DPP / DUWD', Aktif: true, Urutan: 1 },
+      { ID_Sumber: 'SBR-002', Nama_Sumber: 'DPW / DPD Daerah', Keterangan: 'Setoran kafalah dari wilayah dan daerah', Aktif: true, Urutan: 2 },
+      { ID_Sumber: 'SBR-003', Nama_Sumber: 'WIZ (Wahdah Inspirasi Zakat)', Keterangan: 'Penyaluran dana dari Wahdah Inspirasi Zakat', Aktif: true, Urutan: 3 },
+      { ID_Sumber: 'SBR-004', Nama_Sumber: 'Amal Usaha / Unit Bisnis', Keterangan: 'Kontribusi unit amal usaha lembaga', Aktif: true, Urutan: 4 },
+      { ID_Sumber: 'SBR-005', Nama_Sumber: 'Donatur Perorangan', Keterangan: 'Donasi dan infak donatur individu', Aktif: true, Urutan: 5 },
+      { ID_Sumber: 'SBR-006', Nama_Sumber: 'Lembaga / Mitra', Keterangan: 'Kerjasama dan bantuan lembaga mitra', Aktif: true, Urutan: 6 },
+      { ID_Sumber: 'SBR-007', Nama_Sumber: 'Bank / Bagi Hasil', Keterangan: 'Bagi hasil atau bonus tabungan rekening BSI', Aktif: true, Urutan: 7 }
     ];
     appendObjectsByHeader_(sumberSheet, defaultSumber);
   }
@@ -341,6 +350,11 @@ function doPost(e) {
           return handleBatchSaveMasterKategori_(payload);
         });
 
+      case 'reorderMasterKategori':
+        return withScriptLock_(function () {
+          return handleReorderMasterKategori_(payload);
+        });
+
       case 'saveMasterSumberDana':
         return withScriptLock_(function () {
           return handleSaveMasterSumberDana_(payload);
@@ -349,6 +363,11 @@ function doPost(e) {
       case 'batchSaveMasterSumberDana':
         return withScriptLock_(function () {
           return handleBatchSaveMasterSumberDana_(payload);
+        });
+
+      case 'reorderMasterSumberDana':
+        return withScriptLock_(function () {
+          return handleReorderMasterSumberDana_(payload);
         });
 
       case 'saveAppConfig':
@@ -447,22 +466,49 @@ function handleGetInitialData_() {
     };
   });
 
-  var kategoriList = readSheetAsObjects_(ss.getSheetByName(SHEET_NAMES.KATEGORI)).map(function (row) {
+  var kategoriList = readSheetAsObjects_(ss.getSheetByName(SHEET_NAMES.KATEGORI)).map(function (row, idx) {
+    var rawOrder = toNumber_(row.Urutan);
     return {
       idKategori: String(row.ID_Kategori || ''),
       namaKategori: String(row.Nama_Kategori || ''),
       berlakuUntuk: normalizeBerlakuUntuk_(row.Berlaku_Untuk),
       warnaBadge: String(row.Warna_Badge || 'emerald'),
-      aktif: toBoolean_(row.Aktif, true)
+      aktif: toBoolean_(row.Aktif, true),
+      urutan: rawOrder > 0 ? rawOrder : (idx + 1),
+      _idx: idx
+    };
+  }).sort(function (a, b) {
+    return (a.urutan - b.urutan) || (a._idx - b._idx);
+  }).map(function (item, idx) {
+    return {
+      idKategori: item.idKategori,
+      namaKategori: item.namaKategori,
+      berlakuUntuk: item.berlakuUntuk,
+      warnaBadge: item.warnaBadge,
+      aktif: item.aktif,
+      urutan: idx + 1
     };
   });
 
-  var sumberDanaList = readSheetAsObjects_(ss.getSheetByName(SHEET_NAMES.SUMBER_DANA)).map(function (row) {
+  var sumberDanaList = readSheetAsObjects_(ss.getSheetByName(SHEET_NAMES.SUMBER_DANA)).map(function (row, idx) {
+    var rawOrder = toNumber_(row.Urutan);
     return {
       idSumber: String(row.ID_Sumber || ''),
       namaSumber: String(row.Nama_Sumber || ''),
       keterangan: String(row.Keterangan || ''),
-      aktif: toBoolean_(row.Aktif, true)
+      aktif: toBoolean_(row.Aktif, true),
+      urutan: rawOrder > 0 ? rawOrder : (idx + 1),
+      _idx: idx
+    };
+  }).sort(function (a, b) {
+    return (a.urutan - b.urutan) || (a._idx - b._idx);
+  }).map(function (item, idx) {
+    return {
+      idSumber: item.idSumber,
+      namaSumber: item.namaSumber,
+      keterangan: item.keterangan,
+      aktif: item.aktif,
+      urutan: idx + 1
     };
   });
 
@@ -1182,6 +1228,7 @@ function handleSaveMasterKategori_(payload) {
   assertAdminAuth_(ss, payload.adminCode);
 
   var sheet = ss.getSheetByName(SHEET_NAMES.KATEGORI);
+  ensureHeaders_(sheet, SHEET_SCHEMAS.Master_Kategori);
   var headerMap = getHeaderMap_(sheet);
 
   if (payload.mode === 'delete') {
@@ -1204,12 +1251,16 @@ function handleSaveMasterKategori_(payload) {
 
   var lastRow = sheet.getLastRow();
   var foundRowNumber = -1;
+  var existingUrutan = 0;
 
   if (lastRow > 1 && idKategori) {
     var idValues = sheet.getRange(2, headerMap.ID_Kategori, lastRow - 1, 1).getValues();
     for (var i = 0; i < idValues.length; i++) {
       if (String(idValues[i][0] || '') === idKategori) {
         foundRowNumber = i + 2;
+        if (headerMap.Urutan) {
+          existingUrutan = toNumber_(sheet.getRange(foundRowNumber, headerMap.Urutan).getValue());
+        }
         break;
       }
     }
@@ -1219,12 +1270,26 @@ function handleSaveMasterKategori_(payload) {
     idKategori = 'KAT-' + Utilities.formatDate(new Date(), 'GMT+8', 'HHmmss') + Math.floor(Math.random() * 90 + 10);
   }
 
+  var finalUrutan = existingUrutan > 0 ? existingUrutan : Math.max(1, lastRow);
+  if (payload.urutan !== undefined && toNumber_(payload.urutan) > 0) {
+    finalUrutan = toNumber_(payload.urutan);
+  } else if (foundRowNumber < 0) {
+    var existingRows = readSheetAsObjects_(sheet);
+    var maxOrder = existingRows.length;
+    existingRows.forEach(function (r) {
+      var u = toNumber_(r.Urutan);
+      if (u > maxOrder) maxOrder = u;
+    });
+    finalUrutan = maxOrder + 1;
+  }
+
   var record = {
     ID_Kategori: idKategori,
     Nama_Kategori: namaKategori,
     Berlaku_Untuk: berlakuUntuk,
     Warna_Badge: warnaBadge,
-    Aktif: aktif
+    Aktif: aktif,
+    Urutan: finalUrutan
   };
 
   if (foundRowNumber > 0) {
@@ -1240,7 +1305,8 @@ function handleSaveMasterKategori_(payload) {
       namaKategori: record.Nama_Kategori,
       berlakuUntuk: record.Berlaku_Untuk,
       warnaBadge: record.Warna_Badge,
-      aktif: record.Aktif
+      aktif: record.Aktif,
+      urutan: record.Urutan
     },
     message: 'Master kategori berhasil disimpan.'
   };
@@ -1251,6 +1317,7 @@ function handleSaveMasterSumberDana_(payload) {
   assertAdminAuth_(ss, payload.adminCode);
 
   var sheet = ss.getSheetByName(SHEET_NAMES.SUMBER_DANA);
+  ensureHeaders_(sheet, SHEET_SCHEMAS.Master_Sumber_Dana);
   var headerMap = getHeaderMap_(sheet);
 
   if (payload.mode === 'delete') {
@@ -1272,12 +1339,16 @@ function handleSaveMasterSumberDana_(payload) {
 
   var lastRow = sheet.getLastRow();
   var foundRowNumber = -1;
+  var existingUrutan = 0;
 
   if (lastRow > 1 && idSumber) {
     var idValues = sheet.getRange(2, headerMap.ID_Sumber, lastRow - 1, 1).getValues();
     for (var i = 0; i < idValues.length; i++) {
       if (String(idValues[i][0] || '') === idSumber) {
         foundRowNumber = i + 2;
+        if (headerMap.Urutan) {
+          existingUrutan = toNumber_(sheet.getRange(foundRowNumber, headerMap.Urutan).getValue());
+        }
         break;
       }
     }
@@ -1287,11 +1358,25 @@ function handleSaveMasterSumberDana_(payload) {
     idSumber = 'SBR-' + Utilities.formatDate(new Date(), 'GMT+8', 'HHmmss') + Math.floor(Math.random() * 90 + 10);
   }
 
+  var finalUrutan = existingUrutan > 0 ? existingUrutan : Math.max(1, lastRow);
+  if (payload.urutan !== undefined && toNumber_(payload.urutan) > 0) {
+    finalUrutan = toNumber_(payload.urutan);
+  } else if (foundRowNumber < 0) {
+    var existingRows = readSheetAsObjects_(sheet);
+    var maxOrder = existingRows.length;
+    existingRows.forEach(function (r) {
+      var u = toNumber_(r.Urutan);
+      if (u > maxOrder) maxOrder = u;
+    });
+    finalUrutan = maxOrder + 1;
+  }
+
   var record = {
     ID_Sumber: idSumber,
     Nama_Sumber: namaSumber,
     Keterangan: keterangan,
-    Aktif: aktif
+    Aktif: aktif,
+    Urutan: finalUrutan
   };
 
   if (foundRowNumber > 0) {
@@ -1306,7 +1391,8 @@ function handleSaveMasterSumberDana_(payload) {
       idSumber: record.ID_Sumber,
       namaSumber: record.Nama_Sumber,
       keterangan: record.Keterangan,
-      aktif: record.Aktif
+      aktif: record.Aktif,
+      urutan: record.Urutan
     },
     message: 'Master sumber dana berhasil disimpan.'
   };
@@ -1329,9 +1415,12 @@ function handleBatchSaveMasterKategori_(payload) {
 
   var existingRows = readSheetAsObjects_(sheet);
   var existingNames = {};
+  var maxOrder = existingRows.length;
   existingRows.forEach(function (r) {
     var nm = String(r.Nama_Kategori || '').trim().toLowerCase();
     if (nm) existingNames[nm] = true;
+    var u = toNumber_(r.Urutan);
+    if (u > maxOrder) maxOrder = u;
   });
 
   var rowsToInsert = [];
@@ -1351,6 +1440,7 @@ function handleBatchSaveMasterKategori_(payload) {
     var warna = String(raw.warnaBadge || (berlaku === 'DB' ? 'dark-emerald' : 'light-mint')).trim();
     var aktif = toBoolean_(raw.aktif, true);
     var idKat = 'KAT-' + baseStamp + '-' + ('0' + (idx + 1)).slice(-2) + Math.floor(Math.random() * 90 + 10);
+    maxOrder++;
 
     existingNames[nama.toLowerCase()] = true;
     rowsToInsert.push({
@@ -1358,7 +1448,8 @@ function handleBatchSaveMasterKategori_(payload) {
       Nama_Kategori: nama,
       Berlaku_Untuk: berlaku,
       Warna_Badge: warna,
-      Aktif: aktif
+      Aktif: aktif,
+      Urutan: maxOrder
     });
 
     savedItems.push({
@@ -1366,7 +1457,8 @@ function handleBatchSaveMasterKategori_(payload) {
       namaKategori: nama,
       berlakuUntuk: berlaku,
       warnaBadge: warna,
-      aktif: aktif
+      aktif: aktif,
+      urutan: maxOrder
     });
   });
 
@@ -1388,6 +1480,50 @@ function handleBatchSaveMasterKategori_(payload) {
 }
 
 /**
+ * Menyimpan urutan tampilan (atas ke bawah) untuk Master Kategori dalam 1 kali tulis Spreadsheet
+ */
+function handleReorderMasterKategori_(payload) {
+  var ss = ensureInitializedSpreadsheet_();
+  assertAdminAuth_(ss, payload.adminCode);
+
+  var sheet = ss.getSheetByName(SHEET_NAMES.KATEGORI);
+  ensureHeaders_(sheet, SHEET_SCHEMAS.Master_Kategori);
+  var headerMap = getHeaderMap_(sheet);
+  var lastRow = sheet.getLastRow();
+  if (lastRow <= 1) {
+    return { success: true, message: 'Tidak ada kategori untuk diurutkan.' };
+  }
+
+  var orderedIds = Array.isArray(payload.orderedIds) ? payload.orderedIds : [];
+  var rankMap = {};
+  orderedIds.forEach(function (id, idx) {
+    var key = String(id || '').trim();
+    if (key) rankMap[key] = idx + 1;
+  });
+
+  var lastCol = sheet.getLastColumn();
+  var values = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+  var colId = headerMap.ID_Kategori - 1;
+  var colUrutan = headerMap.Urutan - 1;
+  var fallbackOrder = orderedIds.length + 1;
+
+  for (var i = 0; i < values.length; i++) {
+    var rowId = String(values[i][colId] || '').trim();
+    if (rankMap[rowId]) {
+      values[i][colUrutan] = rankMap[rowId];
+    } else {
+      values[i][colUrutan] = fallbackOrder++;
+    }
+  }
+
+  sheet.getRange(2, 1, values.length, lastCol).setValues(values);
+  return {
+    success: true,
+    message: 'Urutan Master Kategori berhasil disimpan.'
+  };
+}
+
+/**
  * Menambahkan banyak Master Sumber Dana sekaligus dalam satu operasi tulis Spreadsheet
  */
 function handleBatchSaveMasterSumberDana_(payload) {
@@ -1404,9 +1540,12 @@ function handleBatchSaveMasterSumberDana_(payload) {
 
   var existingRows = readSheetAsObjects_(sheet);
   var existingNames = {};
+  var maxOrder = existingRows.length;
   existingRows.forEach(function (r) {
     var nm = String(r.Nama_Sumber || '').trim().toLowerCase();
     if (nm) existingNames[nm] = true;
+    var u = toNumber_(r.Urutan);
+    if (u > maxOrder) maxOrder = u;
   });
 
   var rowsToInsert = [];
@@ -1425,20 +1564,23 @@ function handleBatchSaveMasterSumberDana_(payload) {
     var ket = String((raw && raw.keterangan) || '').trim();
     var aktif = toBoolean_(raw.aktif, true);
     var idSbr = 'SBR-' + baseStamp + '-' + ('0' + (idx + 1)).slice(-2) + Math.floor(Math.random() * 90 + 10);
+    maxOrder++;
 
     existingNames[nama.toLowerCase()] = true;
     rowsToInsert.push({
       ID_Sumber: idSbr,
       Nama_Sumber: nama,
       Keterangan: ket,
-      Aktif: aktif
+      Aktif: aktif,
+      Urutan: maxOrder
     });
 
     savedItems.push({
       idSumber: idSbr,
       namaSumber: nama,
       keterangan: ket,
-      aktif: aktif
+      aktif: aktif,
+      urutan: maxOrder
     });
   });
 
@@ -1456,6 +1598,50 @@ function handleBatchSaveMasterSumberDana_(payload) {
     items: savedItems,
     skippedCount: skippedCount,
     message: msg
+  };
+}
+
+/**
+ * Menyimpan urutan tampilan (atas ke bawah) untuk Master Sumber Dana dalam 1 kali tulis Spreadsheet
+ */
+function handleReorderMasterSumberDana_(payload) {
+  var ss = ensureInitializedSpreadsheet_();
+  assertAdminAuth_(ss, payload.adminCode);
+
+  var sheet = ss.getSheetByName(SHEET_NAMES.SUMBER_DANA);
+  ensureHeaders_(sheet, SHEET_SCHEMAS.Master_Sumber_Dana);
+  var headerMap = getHeaderMap_(sheet);
+  var lastRow = sheet.getLastRow();
+  if (lastRow <= 1) {
+    return { success: true, message: 'Tidak ada sumber dana untuk diurutkan.' };
+  }
+
+  var orderedIds = Array.isArray(payload.orderedIds) ? payload.orderedIds : [];
+  var rankMap = {};
+  orderedIds.forEach(function (id, idx) {
+    var key = String(id || '').trim();
+    if (key) rankMap[key] = idx + 1;
+  });
+
+  var lastCol = sheet.getLastColumn();
+  var values = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+  var colId = headerMap.ID_Sumber - 1;
+  var colUrutan = headerMap.Urutan - 1;
+  var fallbackOrder = orderedIds.length + 1;
+
+  for (var i = 0; i < values.length; i++) {
+    var rowId = String(values[i][colId] || '').trim();
+    if (rankMap[rowId]) {
+      values[i][colUrutan] = rankMap[rowId];
+    } else {
+      values[i][colUrutan] = fallbackOrder++;
+    }
+  }
+
+  sheet.getRange(2, 1, values.length, lastCol).setValues(values);
+  return {
+    success: true,
+    message: 'Urutan Master Sumber Dana berhasil disimpan.'
   };
 }
 

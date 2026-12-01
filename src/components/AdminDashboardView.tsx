@@ -4,10 +4,8 @@ import {
   ArrowRight,
   ArrowUpRight,
   Ban,
-  Calendar,
   CheckCircle2,
   Clock,
-  FileArchive,
   Landmark,
   Layers,
   Scale,
@@ -19,6 +17,7 @@ import {
   buildKategoriCheckboxOptions,
   type CheckboxOption,
 } from './CollapsibleFilterPanel';
+import { PeriodPickerBar } from './PeriodPickerBar';
 import type {
   AppConfigData,
   KebutuhanKafalah,
@@ -155,26 +154,38 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   };
 
   const sumberCheckboxOptions = useMemo<CheckboxOption[]>(() => {
-    const set = new Set<string>(masterSumberDana.map((s) => s.namaSumber));
+    const orderedMaster = masterSumberDana.map((s) => s.namaSumber.trim()).filter(Boolean);
+    const seen = new Set<string>(orderedMaster);
+    const extra: string[] = [];
     transaksiList.forEach((tx) => {
-      if (tx.sumberDana.trim()) set.add(tx.sumberDana.trim());
+      const val = tx.sumberDana.trim();
+      if (val && !seen.has(val)) {
+        seen.add(val);
+        extra.push(val);
+      }
     });
-    const sorted = Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+    extra.sort((a, b) => a.localeCompare(b, 'id'));
     return [
       { value: '__UNSET__', label: UNSET_SUMBER_LABEL },
-      ...sorted.map((nama) => ({ value: nama, label: nama })),
+      ...[...orderedMaster, ...extra].map((nama) => ({ value: nama, label: nama })),
     ];
   }, [masterSumberDana, transaksiList]);
 
   const kategoriCheckboxOptions = useMemo<CheckboxOption[]>(() => {
-    const names = new Set<string>(masterKategori.map((k) => k.namaKategori));
+    const orderedMaster = masterKategori.map((k) => k.namaKategori.trim()).filter(Boolean);
+    const seen = new Set<string>(orderedMaster);
+    const extra: string[] = [];
     transaksiList.forEach((tx) => {
-      if (tx.kategori.trim()) names.add(tx.kategori.trim());
+      const val = tx.kategori.trim();
+      if (val && !seen.has(val)) {
+        seen.add(val);
+        extra.push(val);
+      }
     });
-    const sortedNames = Array.from(names).sort((a, b) => a.localeCompare(b, 'id'));
+    extra.sort((a, b) => a.localeCompare(b, 'id'));
     return [
       { value: '__UNSET__', label: 'Belum Diverifikasi (Tanpa Kategori)' },
-      ...buildKategoriCheckboxOptions(sortedNames, masterKategori),
+      ...buildKategoriCheckboxOptions([...orderedMaster, ...extra], masterKategori),
     ];
   }, [masterKategori, transaksiList]);
 
@@ -456,78 +467,51 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   return (
     <div className="space-y-5 sm:space-y-6">
       {/* Banner Header Beranda Admin */}
-      <section className="glass-emerald-hero glossy-sheen rounded-3xl p-5 sm:p-7 text-white">
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
-          <div className="min-w-0 max-w-2xl">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-emerald-100/95 mb-2">
+      <section className="glass-emerald-hero glossy-sheen z-20 rounded-3xl p-5 sm:p-7 text-white">
+        <div className="relative z-20 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-emerald-100/95 mb-1.5">
               <span>Beranda Admin</span>
               <span aria-hidden="true">·</span>
               <span>{config.namaLembaga}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono-tabular">BSI {config.noRekeningBsi}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono-tabular">
+                {formatNumberId(logUploadList.length)} arsip
+              </span>
             </div>
-            <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-white text-balance leading-tight">
-              Rekap Keseluruhan &amp; Kontrol Verifikasi Mutasi
+            <h1 className="text-xl sm:text-2xl xl:text-3xl font-bold tracking-tight text-white text-balance leading-tight">
+              Rekap &amp; Kontrol Verifikasi Mutasi
             </h1>
-            <p className="text-xs sm:text-sm text-emerald-50/90 mt-2 leading-relaxed">
-              Memantau seluruh transaksi masuk &amp; keluar (baik yang sudah maupun belum
-              diverifikasi). Hanya transaksi yang telah dipilih kategorinya yang otomatis
-              tayang di halaman Publik.
-            </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0 w-full lg:w-auto">
-            <label className="flex items-center gap-2.5 bg-white/15 backdrop-blur-md border border-white/25 rounded-2xl px-3.5 py-2.5 min-w-0">
-              <Calendar className="w-4 h-4 text-emerald-100 shrink-0" />
-              <span className="text-xs font-semibold text-emerald-50 whitespace-nowrap">
-                Periode
-              </span>
-              <select
-                value={selectedPeriode}
-                onChange={(e) => onSelectPeriode(e.target.value)}
-                aria-label="Filter periode beranda admin"
-                className="bg-transparent text-sm font-bold text-white focus:outline-none cursor-pointer pr-1 min-w-0 flex-1"
-              >
-                <option value="" className="text-slate-900">
-                  Semua Periode
-                </option>
-                {availablePeriodes.map((p) => (
-                  <option key={p} value={p} className="text-slate-900">
-                    {formatPeriodeLabel(p)}
-                    {p === currentPeriode ? ' (Bulan Ini)' : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <div className="bg-white/12 backdrop-blur-md border border-white/20 rounded-2xl px-4 py-2.5 min-w-0">
-              <p className="text-[11px] font-medium text-emerald-100/90">
-                Total Mutasi Periode
-              </p>
-              <p className="text-base font-bold font-mono-tabular text-white mt-0.5">
-                {formatNumberId(summary.verifStats.totalCount)} Transaksi
-              </p>
-            </div>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <PeriodPickerBar
+              value={selectedPeriode}
+              availablePeriodes={availablePeriodes}
+              onChange={onSelectPeriode}
+              variant="hero"
+              align="right"
+            />
           </div>
         </div>
 
         {/* Progres Verifikasi Admin */}
         <div className="relative z-10 mt-5 pt-4 border-t border-white/15">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-2">
-            <div className="text-xs text-emerald-100/90">
-              Progres Peninjauan Periode{' '}
-              <strong className="text-white">
-                {formatPeriodeLabel(selectedPeriode)}
-              </strong>{' '}
-              ({formatNumberId(summary.verifStats.verifiedCount)} diverifikasi
+            <div className="text-xs text-emerald-100/90 tabular-nums">
+              Peninjauan{' '}
+              <strong className="text-white">{formatPeriodeLabel(selectedPeriode)}</strong>:{' '}
+              {formatNumberId(summary.verifStats.verifiedCount)} diverifikasi
               {summary.verifStats.ignoredCount > 0 && (
                 <> · {formatNumberId(summary.verifStats.ignoredCount)} diabaikan</>
               )}{' '}
-              dari {formatNumberId(summary.verifStats.totalCount)} transaksi)
+              dari {formatNumberId(summary.verifStats.totalCount)} mutasi
             </div>
             <div className="text-sm font-extrabold font-mono-tabular text-white">
               {summary.verifStats.totalCount > 0
-                ? `${summary.verifProgressPct.toFixed(1)}% Selesai Ditinjau`
+                ? `${summary.verifProgressPct.toFixed(1)}% Selesai`
                 : 'Belum ada transaksi'}
             </div>
           </div>
@@ -546,32 +530,26 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         </div>
       </section>
 
-      {/* PANEL REKAP VERIFIKASI KREDIT & DEBIT (SUDAH VS BELUM DIVERIFIKASI) */}
-      <section className="glass-panel rounded-3xl p-5 sm:p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200/70">
-          <div className="min-w-0">
-            <h2 className="text-base font-bold text-slate-900">
-              Rekap Status Verifikasi Transaksi (Kredit &amp; Debit)
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Perbandingan transaksi yang sudah diverifikasi (tampil di Publik) dengan yang
-              masih menunggu verifikasi kategori oleh Admin.
-            </p>
-          </div>
+      {/* PANEL RINGKAS 3 STATUS VERIFIKASI (KLIK UNTUK SARING LANGSUNG) */}
+      <section className="glass-panel rounded-3xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <h2 className="text-sm sm:text-base font-bold text-slate-900">
+            Status Verifikasi ({formatPeriodeLabel(selectedPeriode)})
+          </h2>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onGoToImportPdf}
               className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
             >
-              Impor Mutasi (CSV / Excel)
+              Impor Mutasi
             </button>
             <button
               type="button"
               onClick={onGoToVerifyUnverified}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 transition-colors cursor-pointer whitespace-nowrap"
             >
-              Verifikasi Sekarang
+              Verifikasi
               {summary.globalUnverifiedCount > 0 && (
                 <span className="font-mono-tabular">
                   ({formatNumberId(summary.globalUnverifiedCount)})
@@ -582,190 +560,143 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 divide-y md:divide-y-0 xl:divide-x divide-slate-200/70">
-          {/* Kolom 1: Sudah Diverifikasi */}
-          <div className="pt-1 md:pt-0 xl:pr-4 space-y-3 min-w-0">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {/* Kartu 1: Sudah Diverifikasi */}
+          <button
+            type="button"
+            onClick={() =>
+              setVerifFilter((prev) => (prev === 'VERIFIED' ? 'ALL' : 'VERIFIED'))
+            }
+            className={`text-left rounded-2xl border p-4 transition-all cursor-pointer ${
+              verifFilter === 'VERIFIED'
+                ? 'bg-emerald-50/90 border-emerald-400 ring-1 ring-emerald-400'
+                : 'bg-white/80 border-slate-200/80 hover:border-emerald-300'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-900">
                 <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-                <h3 className="text-sm font-bold text-emerald-900">
-                  Sudah Diverifikasi
-                </h3>
-              </div>
-              <span className="text-sm font-extrabold font-mono-tabular text-emerald-800 whitespace-nowrap">
-                {formatNumberId(summary.verifStats.verifiedCount)} transaksi
+                Terverifikasi (Publik)
+              </span>
+              <span className="text-sm font-extrabold font-mono-tabular text-emerald-800">
+                {formatNumberId(summary.verifStats.verifiedCount)}
               </span>
             </div>
-
-            <div className="space-y-2 text-xs">
-              <div className="flex items-baseline justify-between gap-2 py-2 border-b border-slate-200/60">
-                <span className="text-slate-600">
-                  Masuk ·{' '}
-                  <strong className="text-slate-800 tabular-nums">
-                    {formatNumberId(summary.verifStats.verifiedCrCount)}
-                  </strong>
+            <div className="space-y-1 text-xs tabular-nums">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">
+                  Masuk ({formatNumberId(summary.verifStats.verifiedCrCount)})
                 </span>
-                <span className="font-mono-tabular font-bold text-emerald-800 whitespace-nowrap">
-                  {formatRupiah(summary.verifStats.verifiedCrAmount)}
+                <span className="font-mono-tabular font-bold text-emerald-700">
+                  +{formatRupiah(summary.verifStats.verifiedCrAmount)}
                 </span>
               </div>
-              <div className="flex items-baseline justify-between gap-2 py-2">
-                <span className="text-slate-600">
-                  Keluar ·{' '}
-                  <strong className="text-slate-800 tabular-nums">
-                    {formatNumberId(summary.verifStats.verifiedDbCount)}
-                  </strong>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">
+                  Keluar ({formatNumberId(summary.verifStats.verifiedDbCount)})
                 </span>
-                <span className="font-mono-tabular font-bold text-slate-900 whitespace-nowrap">
-                  {formatRupiah(summary.verifStats.verifiedDbAmount)}
+                <span className="font-mono-tabular font-bold text-rose-700">
+                  -{formatRupiah(summary.verifStats.verifiedDbAmount)}
                 </span>
               </div>
-              <p className="text-[11px] text-emerald-700/90">
-                Otomatis tayang di halaman Publik.
-              </p>
             </div>
-          </div>
+          </button>
 
-          {/* Kolom 2: Belum Diverifikasi */}
-          <div className="pt-4 md:pt-0 xl:px-4 space-y-3 min-w-0">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Clock className="w-4 h-4 text-amber-700 shrink-0" />
-                <h3 className="text-sm font-bold text-amber-900">
-                  Belum Diverifikasi
-                </h3>
-              </div>
-              <span className="text-sm font-extrabold font-mono-tabular text-amber-800 whitespace-nowrap">
-                {formatNumberId(summary.verifStats.unverifiedCount)} transaksi
+          {/* Kartu 2: Menunggu Verifikasi */}
+          <button
+            type="button"
+            onClick={() =>
+              setVerifFilter((prev) => (prev === 'UNVERIFIED' ? 'ALL' : 'UNVERIFIED'))
+            }
+            className={`text-left rounded-2xl border p-4 transition-all cursor-pointer ${
+              verifFilter === 'UNVERIFIED'
+                ? 'bg-amber-50/90 border-amber-400 ring-1 ring-amber-400'
+                : 'bg-white/80 border-slate-200/80 hover:border-amber-300'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-900">
+                <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                Menunggu Verifikasi
+              </span>
+              <span className="text-sm font-extrabold font-mono-tabular text-amber-800">
+                {formatNumberId(summary.verifStats.unverifiedCount)}
               </span>
             </div>
-
-            <div className="space-y-2 text-xs">
-              <div className="flex items-baseline justify-between gap-2 py-2 border-b border-slate-200/60">
-                <span className="text-slate-600">
-                  Masuk ·{' '}
-                  <strong className="text-slate-800 tabular-nums">
-                    {formatNumberId(summary.verifStats.unverifiedCrCount)}
-                  </strong>
+            <div className="space-y-1 text-xs tabular-nums">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">
+                  Masuk ({formatNumberId(summary.verifStats.unverifiedCrCount)})
                 </span>
-                <span className="font-mono-tabular font-bold text-amber-800 whitespace-nowrap">
-                  {formatRupiah(summary.verifStats.unverifiedCrAmount)}
+                <span className="font-mono-tabular font-bold text-emerald-700">
+                  +{formatRupiah(summary.verifStats.unverifiedCrAmount)}
                 </span>
               </div>
-              <div className="flex items-baseline justify-between gap-2 py-2">
-                <span className="text-slate-600">
-                  Keluar ·{' '}
-                  <strong className="text-slate-800 tabular-nums">
-                    {formatNumberId(summary.verifStats.unverifiedDbCount)}
-                  </strong>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">
+                  Keluar ({formatNumberId(summary.verifStats.unverifiedDbCount)})
                 </span>
-                <span className="font-mono-tabular font-bold text-amber-800 whitespace-nowrap">
-                  {formatRupiah(summary.verifStats.unverifiedDbAmount)}
+                <span className="font-mono-tabular font-bold text-rose-700">
+                  -{formatRupiah(summary.verifStats.unverifiedDbAmount)}
                 </span>
-              </div>
-              <p className="text-[11px] text-amber-800/90">
-                Menunggu dipilih kategori atau diabaikan.
-              </p>
-            </div>
-          </div>
-
-          {/* Kolom 3: Ditolak / Diabaikan */}
-          <div className="pt-4 md:pt-0 xl:px-4 space-y-3 min-w-0">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Ban className="w-4 h-4 text-rose-700 shrink-0" />
-                <h3 className="text-sm font-bold text-rose-900">
-                  Ditolak / Diabaikan
-                </h3>
-              </div>
-              <span className="text-sm font-extrabold font-mono-tabular text-rose-800 whitespace-nowrap">
-                {formatNumberId(summary.verifStats.ignoredCount)} transaksi
-              </span>
-            </div>
-
-            <div className="space-y-2 text-xs">
-              <div className="flex items-baseline justify-between gap-2 py-2 border-b border-slate-200/60">
-                <span className="text-slate-600">
-                  Masuk ·{' '}
-                  <strong className="text-slate-800 tabular-nums">
-                    {formatNumberId(summary.verifStats.ignoredCrCount)}
-                  </strong>
-                </span>
-                <span className="font-mono-tabular font-bold text-rose-800 whitespace-nowrap">
-                  {formatRupiah(summary.verifStats.ignoredCrAmount)}
-                </span>
-              </div>
-              <div className="flex items-baseline justify-between gap-2 py-2">
-                <span className="text-slate-600">
-                  Keluar ·{' '}
-                  <strong className="text-slate-800 tabular-nums">
-                    {formatNumberId(summary.verifStats.ignoredDbCount)}
-                  </strong>
-                </span>
-                <span className="font-mono-tabular font-bold text-rose-800 whitespace-nowrap">
-                  {formatRupiah(summary.verifStats.ignoredDbAmount)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px]">
-                <span className="text-slate-500">Tidak tayang di Publik</span>
-                {(summary.verifStats.ignoredCount > 0 || summary.globalIgnoredCount > 0) && (
-                  <button
-                    type="button"
-                    onClick={onGoToViewIgnored}
-                    className="font-semibold text-rose-700 hover:underline cursor-pointer whitespace-nowrap"
-                  >
-                    Tinjau ({formatNumberId(summary.globalIgnoredCount)}) →
-                  </button>
-                )}
               </div>
             </div>
-          </div>
+          </button>
 
-          {/* Kolom 4: Total Gabungan Periode + Inventaris Database */}
-          <div className="pt-4 md:pt-0 xl:pl-4 space-y-3 min-w-0">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <FileArchive className="w-4 h-4 text-sky-700 shrink-0" />
-                <h3 className="text-sm font-bold text-slate-900">
-                  Total Mutasi &amp; Sistem
-                </h3>
-              </div>
-              <span className="text-sm font-extrabold font-mono-tabular text-slate-900 whitespace-nowrap">
-                {formatNumberId(summary.verifStats.totalCount)} transaksi
-              </span>
-            </div>
-
-            <div className="space-y-2 text-xs">
-              <div className="flex items-baseline justify-between gap-2 py-2 border-b border-slate-200/60">
-                <span className="text-slate-600">
-                  Total Masuk ·{' '}
-                  <strong className="text-slate-800 tabular-nums">
-                    {formatNumberId(summary.verifStats.allCrCount)}
-                  </strong>
+          {/* Kartu 3: Ditolak / Diabaikan */}
+          <div
+            className={`rounded-2xl border p-4 transition-all ${
+              verifFilter === 'IGNORED'
+                ? 'bg-rose-50/90 border-rose-400 ring-1 ring-rose-400'
+                : 'bg-white/80 border-slate-200/80 hover:border-rose-300'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() =>
+                setVerifFilter((prev) => (prev === 'IGNORED' ? 'ALL' : 'IGNORED'))
+              }
+              className="w-full text-left cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-2 mb-2.5">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-900">
+                  <Ban className="w-4 h-4 text-rose-600 shrink-0" />
+                  Diabaikan
                 </span>
-                <span className="font-mono-tabular font-bold text-emerald-800 whitespace-nowrap">
-                  {formatRupiah(summary.verifStats.allCrAmount)}
+                <span className="text-sm font-extrabold font-mono-tabular text-rose-800">
+                  {formatNumberId(summary.verifStats.ignoredCount)}
                 </span>
               </div>
-              <div className="flex items-baseline justify-between gap-2 py-2 border-b border-slate-200/60">
-                <span className="text-slate-600">
-                  Total Keluar ·{' '}
-                  <strong className="text-slate-800 tabular-nums">
-                    {formatNumberId(summary.verifStats.allDbCount)}
-                  </strong>
-                </span>
-                <span className="font-mono-tabular font-bold text-slate-900 whitespace-nowrap">
-                  {formatRupiah(summary.verifStats.allDbAmount)}
-                </span>
+              <div className="space-y-1 text-xs tabular-nums">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">
+                    Masuk ({formatNumberId(summary.verifStats.ignoredCrCount)})
+                  </span>
+                  <span className="font-mono-tabular font-semibold text-slate-700">
+                    {formatRupiah(summary.verifStats.ignoredCrAmount)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">
+                    Keluar ({formatNumberId(summary.verifStats.ignoredDbCount)})
+                  </span>
+                  <span className="font-mono-tabular font-semibold text-slate-700">
+                    {formatRupiah(summary.verifStats.ignoredDbAmount)}
+                  </span>
+                </div>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5 text-[11px] text-slate-500 tabular-nums">
-                <span>{formatNumberId(logUploadList.length)} berkas</span>
-                <span aria-hidden="true">·</span>
-                <span>{formatNumberId(masterKategori.filter((k) => k.aktif).length)} kategori</span>
-                <span aria-hidden="true">·</span>
-                <span>{formatNumberId(masterSumberDana.filter((s) => s.aktif).length)} sumber</span>
+            </button>
+            {summary.globalIgnoredCount > 0 && (
+              <div className="mt-2 pt-2 border-t border-slate-200/60 flex justify-end">
+                <button
+                  type="button"
+                  onClick={onGoToViewIgnored}
+                  className="text-[11px] font-semibold text-rose-700 hover:underline cursor-pointer"
+                >
+                  Tinjau semua diabaikan ({formatNumberId(summary.globalIgnoredCount)}) →
+                </button>
               </div>
-            </div>
+            )}
           </div>
         </div>
       </section>
@@ -776,28 +707,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         searchValue={searchQuery}
         onSearchChange={setSearchQuery}
         searchPlaceholder="Cari uraian, keterangan, nomor referensi, atau nominal..."
-        topRightSlot={
-          <>
-            {selectedPeriode !== currentPeriode && (
-              <button
-                type="button"
-                onClick={() => onSelectPeriode(currentPeriode)}
-                className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
-              >
-                Bulan Ini
-              </button>
-            )}
-            {selectedPeriode !== '' && (
-              <button
-                type="button"
-                onClick={() => onSelectPeriode('')}
-                className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap"
-              >
-                Semua Bulan
-              </button>
-            )}
-          </>
-        }
         segmentedGroups={[
           {
             id: 'verif',
@@ -954,67 +863,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         </article>
       </section>
 
-      {/* Rekap 3 Kolom Interaktif */}
+      {/* Rekap 3 Kolom Interaktif: 1) Dana Masuk per Kategori, 2) Dana Masuk per Sumber, 3) Dana Keluar per Kategori */}
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
-        <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col min-w-0">
-          <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200/70">
-            <div className="min-w-0">
-              <h2 className="text-base font-bold text-slate-900">
-                Dana Masuk per Sumber
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Termasuk transaksi CR tanpa sumber dana (klik untuk saring)
-              </p>
-            </div>
-            <Landmark className="w-4 h-4 text-emerald-700 shrink-0 mt-1" />
-          </div>
-
-          {summary.rekapSumberMasuk.length === 0 ? (
-            <div className="py-10 text-center text-sm text-slate-500 flex-1 flex items-center justify-center">
-              Tidak ada transaksi masuk sesuai filter.
-            </div>
-          ) : (
-            <div className="divide-y divide-slate-200/60 mt-1 flex-1">
-              {summary.rekapSumberMasuk.map((row) => {
-                const target =
-                  row.label === UNSET_SUMBER_LABEL ? '__UNSET__' : row.label;
-                const isSelected = selectedSumberList.includes(target);
-                return (
-                  <button
-                    key={row.label}
-                    type="button"
-                    onClick={() => toggleSumberChip(target)}
-                    className={`w-full text-left py-3.5 px-2 -mx-2 rounded-xl transition-colors cursor-pointer ${
-                      isSelected
-                        ? 'bg-emerald-50/90 ring-1 ring-emerald-300'
-                        : 'hover:bg-slate-50/80'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-                      <p className="text-sm font-semibold text-slate-800 break-words min-w-0">
-                        {row.label}
-                      </p>
-                      <p className="text-sm font-bold text-emerald-800 font-mono-tabular whitespace-nowrap">
-                        {formatRupiah(row.amount)}
-                      </p>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mt-1 tabular-nums">
-                      <span>{formatNumberId(row.count)} transaksi</span>
-                      <span>{row.sharePercent.toFixed(1)}%</span>
-                    </div>
-                    <div className="w-full h-1.5 rounded-full bg-slate-100 mt-2 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-teal-500"
-                        style={{ width: `${Math.min(100, row.sharePercent)}%` }}
-                      />
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
+        {/* Panel 1: Dana Masuk per Kategori */}
         <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col min-w-0">
           <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200/70">
             <div className="min-w-0">
@@ -1022,10 +873,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 Dana Masuk per Kategori
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Klasifikasi CR (warna terang · klik untuk saring)
+                Klik kategori untuk menyaring langsung
               </p>
             </div>
-            <Layers className="w-4 h-4 text-teal-700 shrink-0 mt-1" />
+            <Layers className="w-4 h-4 text-emerald-700 shrink-0 mt-1" />
           </div>
 
           {summary.rekapKategoriMasuk.length === 0 ? (
@@ -1048,7 +899,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     onClick={() => toggleKategoriChip(target)}
                     className={`w-full text-left py-3.5 px-2 -mx-2 rounded-xl transition-colors cursor-pointer ${
                       isSelected
-                        ? 'bg-teal-50/90 ring-1 ring-teal-300'
+                        ? 'bg-emerald-50/90 ring-1 ring-emerald-300'
                         : 'hover:bg-slate-50/80'
                     }`}
                   >
@@ -1059,11 +910,71 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.dotClass}`} />
                         {row.label}
                       </span>
-                      <p className="text-sm font-bold text-slate-900 font-mono-tabular whitespace-nowrap">
+                      <p className="text-sm font-bold text-emerald-800 font-mono-tabular whitespace-nowrap">
                         {formatRupiah(row.amount)}
                       </p>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mt-1.5 tabular-nums">
+                      <span>{formatNumberId(row.count)} transaksi</span>
+                      <span>{row.sharePercent.toFixed(1)}%</span>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-slate-100 mt-2 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-teal-500"
+                        style={{ width: `${Math.min(100, row.sharePercent)}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Panel 2: Dana Masuk per Sumber Dana */}
+        <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col min-w-0">
+          <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200/70">
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-slate-900">
+                Dana Masuk per Sumber Dana
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Termasuk dana masuk tanpa sumber dana
+              </p>
+            </div>
+            <Landmark className="w-4 h-4 text-teal-700 shrink-0 mt-1" />
+          </div>
+
+          {summary.rekapSumberMasuk.length === 0 ? (
+            <div className="py-10 text-center text-sm text-slate-500 flex-1 flex items-center justify-center">
+              Tidak ada transaksi masuk sesuai filter.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-200/60 mt-1 flex-1">
+              {summary.rekapSumberMasuk.map((row) => {
+                const target =
+                  row.label === UNSET_SUMBER_LABEL ? '__UNSET__' : row.label;
+                const isSelected = selectedSumberList.includes(target);
+                return (
+                  <button
+                    key={row.label}
+                    type="button"
+                    onClick={() => toggleSumberChip(target)}
+                    className={`w-full text-left py-3.5 px-2 -mx-2 rounded-xl transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-teal-50/90 ring-1 ring-teal-300'
+                        : 'hover:bg-slate-50/80'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                      <p className="text-sm font-semibold text-slate-800 break-words min-w-0">
+                        {row.label}
+                      </p>
+                      <p className="text-sm font-bold text-emerald-800 font-mono-tabular whitespace-nowrap">
+                        {formatRupiah(row.amount)}
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mt-1 tabular-nums">
                       <span>{formatNumberId(row.count)} transaksi</span>
                       <span>{row.sharePercent.toFixed(1)}%</span>
                     </div>
@@ -1080,6 +991,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           )}
         </div>
 
+        {/* Panel 3: Dana Keluar per Kategori */}
         <div className="glass-panel rounded-3xl p-5 sm:p-6 flex flex-col min-w-0">
           <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200/70">
             <div className="min-w-0">
@@ -1087,10 +999,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 Dana Keluar per Kategori
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Klasifikasi DB (warna gelap · klik untuk saring)
+                Klik kategori untuk menyaring langsung
               </p>
             </div>
-            <ArrowUpRight className="w-4 h-4 text-sky-700 shrink-0 mt-1" />
+            <ArrowUpRight className="w-4 h-4 text-rose-700 shrink-0 mt-1" />
           </div>
 
           {summary.rekapKategoriKeluar.length === 0 ? (
@@ -1113,7 +1025,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     onClick={() => toggleKategoriChip(target)}
                     className={`w-full text-left py-3.5 px-2 -mx-2 rounded-xl transition-colors cursor-pointer ${
                       isSelected
-                        ? 'bg-sky-50/90 ring-1 ring-sky-300'
+                        ? 'bg-rose-50/90 ring-1 ring-rose-300'
                         : 'hover:bg-slate-50/80'
                     }`}
                   >
@@ -1124,7 +1036,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.dotClass}`} />
                         {row.label}
                       </span>
-                      <p className="text-sm font-bold text-slate-900 font-mono-tabular whitespace-nowrap">
+                      <p className="text-sm font-bold text-rose-800 font-mono-tabular whitespace-nowrap">
                         {formatRupiah(row.amount)}
                       </p>
                     </div>
@@ -1134,7 +1046,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     </div>
                     <div className="w-full h-1.5 rounded-full bg-slate-100 mt-2 overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-sky-600 to-indigo-500"
+                        className="h-full rounded-full bg-gradient-to-r from-rose-600 to-orange-500"
                         style={{ width: `${Math.min(100, row.sharePercent)}%` }}
                       />
                     </div>

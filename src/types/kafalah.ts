@@ -120,6 +120,7 @@ export interface MasterKategori {
   berlakuUntuk: BerlakuUntuk;
   warnaBadge: BadgeColorKey | string;
   aktif: boolean;
+  urutan?: number;
 }
 
 export interface MasterSumberDana {
@@ -127,6 +128,7 @@ export interface MasterSumberDana {
   namaSumber: string;
   keterangan: string;
   aktif: boolean;
+  urutan?: number;
 }
 
 export interface LogUploadPdf {

@@ -63,8 +63,26 @@ function normalizeDataset(raw: AppDataset): AppDataset {
           keterangan: typeof tx.keterangan === 'string' ? tx.keterangan : '',
         }))
       : [],
-    masterKategori: Array.isArray(raw.masterKategori) ? raw.masterKategori : [],
-    masterSumberDana: Array.isArray(raw.masterSumberDana) ? raw.masterSumberDana : [],
+    masterKategori: Array.isArray(raw.masterKategori)
+      ? raw.masterKategori
+          .map((item, idx) => ({
+            ...item,
+            urutan: typeof item.urutan === 'number' && item.urutan > 0 ? item.urutan : idx + 1,
+            _idx: idx,
+          }))
+          .sort((a, b) => a.urutan - b.urutan || a._idx - b._idx)
+          .map(({ _idx: _ignored, ...rest }, idx) => ({ ...rest, urutan: idx + 1 }))
+      : [],
+    masterSumberDana: Array.isArray(raw.masterSumberDana)
+      ? raw.masterSumberDana
+          .map((item, idx) => ({
+            ...item,
+            urutan: typeof item.urutan === 'number' && item.urutan > 0 ? item.urutan : idx + 1,
+            _idx: idx,
+          }))
+          .sort((a, b) => a.urutan - b.urutan || a._idx - b._idx)
+          .map(({ _idx: _ignored, ...rest }, idx) => ({ ...rest, urutan: idx + 1 }))
+      : [],
     logUploadPdf: Array.isArray(raw.logUploadPdf) ? raw.logUploadPdf : [],
   };
 }
@@ -770,12 +788,18 @@ export async function saveMasterKategori(params: {
     ? dataset.masterKategori.findIndex((k) => k.idKategori === params.idKategori)
     : -1;
 
+  const nextUrutan =
+    existingIdx >= 0
+      ? dataset.masterKategori[existingIdx].urutan ?? existingIdx + 1
+      : dataset.masterKategori.length + 1;
+
   const item: MasterKategori = {
     idKategori: params.idKategori || `KAT-${Date.now().toString().slice(-6)}`,
     namaKategori: (params.namaKategori || '').trim(),
     berlakuUntuk: params.berlakuUntuk || 'Keduanya',
     warnaBadge: params.warnaBadge || 'emerald',
     aktif: params.aktif !== undefined ? params.aktif : true,
+    urutan: nextUrutan,
   };
 
   if (existingIdx >= 0) {
@@ -815,11 +839,17 @@ export async function saveMasterSumberDana(params: {
     ? dataset.masterSumberDana.findIndex((s) => s.idSumber === params.idSumber)
     : -1;
 
+  const nextUrutan =
+    existingIdx >= 0
+      ? dataset.masterSumberDana[existingIdx].urutan ?? existingIdx + 1
+      : dataset.masterSumberDana.length + 1;
+
   const item: MasterSumberDana = {
     idSumber: params.idSumber || `SBR-${Date.now().toString().slice(-6)}`,
     namaSumber: (params.namaSumber || '').trim(),
     keterangan: (params.keterangan || '').trim(),
     aktif: params.aktif !== undefined ? params.aktif : true,
+    urutan: nextUrutan,
   };
 
   if (existingIdx >= 0) {
@@ -869,6 +899,7 @@ export async function batchSaveMasterKategori(params: {
       berlakuUntuk: raw.berlakuUntuk || 'Keduanya',
       warnaBadge: raw.warnaBadge || (raw.berlakuUntuk === 'DB' ? 'dark-emerald' : 'light-mint'),
       aktif: raw.aktif !== undefined ? raw.aktif : true,
+      urutan: dataset.masterKategori.length + 1,
     };
     dataset.masterKategori.push(item);
     savedItems.push(item);
@@ -918,6 +949,7 @@ export async function batchSaveMasterSumberDana(params: {
       namaSumber: nama,
       keterangan: (raw.keterangan || '').trim(),
       aktif: raw.aktif !== undefined ? raw.aktif : true,
+      urutan: dataset.masterSumberDana.length + 1,
     };
     dataset.masterSumberDana.push(item);
     savedItems.push(item);
@@ -929,6 +961,48 @@ export async function batchSaveMasterSumberDana(params: {
       ? `${savedItems.length} sumber dana baru berhasil ditambahkan sekaligus (${skippedCount} nama sudah ada dilewati).`
       : `${savedItems.length} sumber dana baru berhasil ditambahkan sekaligus.`;
   return { items: savedItems, skippedCount, message: msg };
+}
+
+export async function reorderMasterKategori(
+  adminCode: string,
+  orderedIds: string[]
+): Promise<{ message: string }> {
+  if (isLiveBackendConfigured()) {
+    return callGasPost({
+      action: 'reorderMasterKategori',
+      adminCode,
+      orderedIds,
+    });
+  }
+
+  const dataset = readLocalDataset();
+  const rankMap = new Map(orderedIds.map((id, idx) => [id, idx + 1]));
+  dataset.masterKategori = [...dataset.masterKategori]
+    .sort((a, b) => (rankMap.get(a.idKategori) ?? 9999) - (rankMap.get(b.idKategori) ?? 9999))
+    .map((k, idx) => ({ ...k, urutan: idx + 1 }));
+  writeLocalDataset(dataset);
+  return { message: 'Urutan Master Kategori berhasil disimpan.' };
+}
+
+export async function reorderMasterSumberDana(
+  adminCode: string,
+  orderedIds: string[]
+): Promise<{ message: string }> {
+  if (isLiveBackendConfigured()) {
+    return callGasPost({
+      action: 'reorderMasterSumberDana',
+      adminCode,
+      orderedIds,
+    });
+  }
+
+  const dataset = readLocalDataset();
+  const rankMap = new Map(orderedIds.map((id, idx) => [id, idx + 1]));
+  dataset.masterSumberDana = [...dataset.masterSumberDana]
+    .sort((a, b) => (rankMap.get(a.idSumber) ?? 9999) - (rankMap.get(b.idSumber) ?? 9999))
+    .map((s, idx) => ({ ...s, urutan: idx + 1 }));
+  writeLocalDataset(dataset);
+  return { message: 'Urutan Master Sumber Dana berhasil disimpan.' };
 }
 
 export async function saveAppConfig(params: {

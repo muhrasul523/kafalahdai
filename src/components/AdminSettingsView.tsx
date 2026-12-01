@@ -1,11 +1,16 @@
 import React, { useRef, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   Check,
+  ChevronsDown,
+  ChevronsUp,
   Code2,
   Copy,
   Database,
   Download,
   Globe,
+  GripVertical,
   ImagePlus,
   KeyRound,
   Landmark,
@@ -83,6 +88,7 @@ interface AdminSettingsViewProps {
       aktif?: boolean;
     }>
   ) => Promise<void>;
+  onReorderKategori: (orderedIds: string[], onDone?: (ok: boolean) => void) => void;
   onSaveSumberDana: (params: {
     mode?: 'upsert' | 'delete';
     idSumber?: string;
@@ -97,6 +103,7 @@ interface AdminSettingsViewProps {
       aktif?: boolean;
     }>
   ) => Promise<void>;
+  onReorderSumberDana: (orderedIds: string[], onDone?: (ok: boolean) => void) => void;
 }
 
 type SettingsSection =
@@ -239,8 +246,10 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   onUpdateAdminCode,
   onSaveKategori,
   onBatchSaveKategori,
+  onReorderKategori,
   onSaveSumberDana,
   onBatchSaveSumberDana,
+  onReorderSumberDana,
 }) => {
   const [section, setSection] = useTabPersistentState<SettingsSection>(
     'admin-settings:section',
@@ -314,7 +323,15 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   const [quickPasteSumberText, setQuickPasteSumberText] = useState('');
   const [savingBatchSbr, setSavingBatchSbr] = useState(false);
 
-  // 5. Copy Code.gs state
+  // 5. Status urutan & drag-and-drop
+  const [katOrderStatus, setKatOrderStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [sbrOrderStatus, setSbrOrderStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [dragKatIndex, setDragKatIndex] = useState<number | null>(null);
+  const [dragOverKatIndex, setDragOverKatIndex] = useState<number | null>(null);
+  const [dragSbrIndex, setDragSbrIndex] = useState<number | null>(null);
+  const [dragOverSbrIndex, setDragOverSbrIndex] = useState<number | null>(null);
+
+  // 6. Copy Code.gs state
   const [copiedCodeGs, setCopiedCodeGs] = useState(false);
 
   const effectiveLogoForDisplay = logoPreview || config.logoUrl || getCachedLogoDataUrl();
@@ -692,6 +709,51 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
     } finally {
       setSavingBatchSbr(false);
     }
+  };
+
+  // === REORDER HELPER (ATAS / BAWAH / DRAG-AND-DROP) ===
+  const moveKategoriItem = (fromIdx: number, toIdx: number) => {
+    if (
+      fromIdx === toIdx ||
+      fromIdx < 0 ||
+      toIdx < 0 ||
+      fromIdx >= masterKategori.length ||
+      toIdx >= masterKategori.length
+    ) {
+      return;
+    }
+    const ids = masterKategori.map((k) => k.idKategori);
+    const [moved] = ids.splice(fromIdx, 1);
+    ids.splice(toIdx, 0, moved);
+    setKatOrderStatus('saving');
+    onReorderKategori(ids, (ok) => {
+      setKatOrderStatus(ok ? 'saved' : 'idle');
+      if (ok) {
+        window.setTimeout(() => setKatOrderStatus('idle'), 2400);
+      }
+    });
+  };
+
+  const moveSumberItem = (fromIdx: number, toIdx: number) => {
+    if (
+      fromIdx === toIdx ||
+      fromIdx < 0 ||
+      toIdx < 0 ||
+      fromIdx >= masterSumberDana.length ||
+      toIdx >= masterSumberDana.length
+    ) {
+      return;
+    }
+    const ids = masterSumberDana.map((s) => s.idSumber);
+    const [moved] = ids.splice(fromIdx, 1);
+    ids.splice(toIdx, 0, moved);
+    setSbrOrderStatus('saving');
+    onReorderSumberDana(ids, (ok) => {
+      setSbrOrderStatus(ok ? 'saved' : 'idle');
+      if (ok) {
+        window.setTimeout(() => setSbrOrderStatus('idle'), 2400);
+      }
+    });
   };
 
   const codeGsLineCount = codeGsSource.split('\n').length;
@@ -1510,20 +1572,38 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
             )}
           </section>
 
-          {/* Tabel Daftar Master Kategori */}
+          {/* Tabel Daftar Master Kategori (Bisa Diatur Urutannya Atas–Bawah) */}
           <section className="glass-panel rounded-3xl overflow-hidden">
             <div className="p-5 border-b border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-slate-900">
-                Daftar Master Kategori ({masterKategori.length})
-              </h2>
-              <div className="flex items-center gap-3 text-[11px] font-semibold">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Daftar Master Kategori ({masterKategori.length})
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Geser baris atau gunakan tombol panah untuk mengatur urutan tampilan di seluruh
+                  menu pilihan &amp; filter.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
+                {katOrderStatus === 'saving' && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Menyimpan urutan...
+                  </span>
+                )}
+                {katOrderStatus === 'saved' && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700">
+                    <Check className="w-3.5 h-3.5" />
+                    Urutan tersimpan
+                  </span>
+                )}
                 <span className="inline-flex items-center gap-1.5 text-emerald-800">
                   <Sun className="w-3.5 h-3.5 text-amber-500" />
-                  Warna Terang = Dana Masuk
+                  Terang = Masuk
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-slate-800">
                   <Moon className="w-3.5 h-3.5 text-indigo-700" />
-                  Warna Gelap = Dana Keluar
+                  Gelap = Keluar
                 </span>
               </div>
             </div>
@@ -1531,7 +1611,8 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200/80 bg-slate-50/70 text-[11px] font-semibold text-slate-500">
-                    <th className="py-3 px-4 sm:px-5">Tampilan Lencana Kategori</th>
+                    <th className="py-3 pl-4 pr-2 w-28">Urutan</th>
+                    <th className="py-3 px-3 sm:px-4">Tampilan Lencana Kategori</th>
                     <th className="py-3 px-3 sm:px-4">Peruntukan</th>
                     <th className="py-3 px-3 sm:px-4">Tema Warna</th>
                     <th className="py-3 px-3 sm:px-4">Status</th>
@@ -1539,38 +1620,119 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/60 text-xs">
-                  {masterKategori.map((kat) => {
+                  {masterKategori.map((kat, idx) => {
                     const style = getBadgeColorStyle(
                       kat.warnaBadge,
                       kat.berlakuUntuk === 'DB' ? 'dark' : 'light'
                     );
+                    const isFirst = idx === 0;
+                    const isLast = idx === masterKategori.length - 1;
+                    const isDragging = dragKatIndex === idx;
+                    const isDragOver = dragOverKatIndex === idx && dragKatIndex !== idx;
                     return (
-                      <tr key={kat.idKategori} className="hover:bg-slate-50/60">
-                        <td className="py-3.5 px-4 sm:px-5">
+                      <tr
+                        key={kat.idKategori}
+                        draggable
+                        onDragStart={() => setDragKatIndex(idx)}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          if (dragOverKatIndex !== idx) setDragOverKatIndex(idx);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          if (dragKatIndex !== null) moveKategoriItem(dragKatIndex, idx);
+                          setDragKatIndex(null);
+                          setDragOverKatIndex(null);
+                        }}
+                        onDragEnd={() => {
+                          setDragKatIndex(null);
+                          setDragOverKatIndex(null);
+                        }}
+                        className={`transition-colors ${
+                          isDragging
+                            ? 'opacity-45 bg-emerald-50/70'
+                            : isDragOver
+                              ? 'bg-emerald-50/90 border-t-2 border-t-emerald-600'
+                              : 'hover:bg-slate-50/60'
+                        }`}
+                      >
+                        <td className="py-3 pl-4 pr-2 whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <span
+                              title="Tarik baris ini untuk memindahkan urutan"
+                              className="p-1 text-slate-400 hover:text-slate-600 cursor-grab active:cursor-grabbing"
+                            >
+                              <GripVertical className="w-3.5 h-3.5" />
+                            </span>
+                            <span className="w-6 text-center font-mono-tabular font-bold text-slate-500">
+                              #{idx + 1}
+                            </span>
+                            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden">
+                              <button
+                                type="button"
+                                disabled={isFirst}
+                                onClick={() => moveKategoriItem(idx, 0)}
+                                title="Pindahkan ke paling atas"
+                                aria-label={`Pindahkan ${kat.namaKategori} ke paling atas`}
+                                className="p-1 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-30 cursor-pointer"
+                              >
+                                <ChevronsUp className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isFirst}
+                                onClick={() => moveKategoriItem(idx, idx - 1)}
+                                title="Naik satu tingkat"
+                                aria-label={`Naikkan ${kat.namaKategori}`}
+                                className="p-1 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-30 border-l border-slate-200 cursor-pointer"
+                              >
+                                <ArrowUp className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isLast}
+                                onClick={() => moveKategoriItem(idx, idx + 1)}
+                                title="Turun satu tingkat"
+                                aria-label={`Turunkan ${kat.namaKategori}`}
+                                className="p-1 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-30 border-l border-slate-200 cursor-pointer"
+                              >
+                                <ArrowDown className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isLast}
+                                onClick={() => moveKategoriItem(idx, masterKategori.length - 1)}
+                                title="Pindahkan ke paling bawah"
+                                aria-label={`Pindahkan ${kat.namaKategori} ke paling bawah`}
+                                className="p-1 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-30 border-l border-slate-200 cursor-pointer"
+                              >
+                                <ChevronsDown className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 sm:px-4">
                           <span
                             className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold ${style.pillClass}`}
                           >
                             <span className={`w-2 h-2 rounded-full ${style.dotClass}`} />
                             {kat.namaKategori}
                           </span>
-                          <div className="text-[10px] text-slate-400 font-mono-tabular mt-1">
-                            {kat.idKategori}
-                          </div>
                         </td>
-                        <td className="py-3.5 px-3 sm:px-4 font-semibold text-slate-700 whitespace-nowrap">
+                        <td className="py-3 px-3 sm:px-4 font-semibold text-slate-700 whitespace-nowrap">
                           {kat.berlakuUntuk === 'CR'
-                            ? 'Dana Masuk (CR)'
+                            ? 'Dana Masuk'
                             : kat.berlakuUntuk === 'DB'
-                              ? 'Dana Keluar (DB)'
+                              ? 'Dana Keluar'
                               : 'Keduanya'}
                         </td>
-                        <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap text-slate-600">
+                        <td className="py-3 px-3 sm:px-4 whitespace-nowrap text-slate-600">
                           {style.label}{' '}
                           <span className="text-[11px] text-slate-400">
                             ({style.tone === 'light' ? 'Terang' : 'Gelap'})
                           </span>
                         </td>
-                        <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap">
+                        <td className="py-3 px-3 sm:px-4 whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() =>
@@ -1590,7 +1752,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                             {kat.aktif ? 'Aktif' : 'Nonaktif'}
                           </button>
                         </td>
-                        <td className="py-3.5 px-4 sm:px-5 text-right whitespace-nowrap">
+                        <td className="py-3 px-4 sm:px-5 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
@@ -1830,89 +1992,191 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
             )}
           </section>
 
-          {/* Tabel Daftar Master Sumber Dana */}
+          {/* Tabel Daftar Master Sumber Dana (Bisa Diatur Urutannya Atas–Bawah) */}
           <section className="glass-panel rounded-3xl overflow-hidden">
-            <div className="p-5 border-b border-slate-200/70">
-              <h2 className="text-base font-bold text-slate-900">
-                Daftar Master Sumber Dana ({masterSumberDana.length})
-              </h2>
+            <div className="p-5 border-b border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Daftar Master Sumber Dana ({masterSumberDana.length})
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Geser baris atau gunakan tombol panah untuk mengatur urutan pilihan sumber dana
+                  masuk dari paling atas sampai bawah.
+                </p>
+              </div>
+              {sbrOrderStatus === 'saving' && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 text-[11px] font-semibold">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  Menyimpan urutan...
+                </span>
+              )}
+              {sbrOrderStatus === 'saved' && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-semibold">
+                  <Check className="w-3.5 h-3.5" />
+                  Urutan tersimpan
+                </span>
+              )}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200/80 bg-slate-50/70 text-[11px] font-semibold text-slate-500">
-                    <th className="py-3 px-4 sm:px-5">Nama Sumber Dana</th>
+                    <th className="py-3 pl-4 pr-2 w-28">Urutan</th>
+                    <th className="py-3 px-3 sm:px-4">Nama Sumber Dana</th>
                     <th className="py-3 px-3 sm:px-4">Keterangan</th>
                     <th className="py-3 px-3 sm:px-4">Status</th>
                     <th className="py-3 px-4 sm:px-5 text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/60 text-xs">
-                  {masterSumberDana.map((sbr) => (
-                    <tr key={sbr.idSumber} className="hover:bg-slate-50/60">
-                      <td className="py-3.5 px-4 sm:px-5">
-                        <div className="font-bold text-sm text-slate-900">
-                          {sbr.namaSumber}
-                        </div>
-                        <div className="text-[11px] text-slate-400 font-mono-tabular">
-                          {sbr.idSumber}
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-3 sm:px-4 text-slate-600 whitespace-pre-wrap break-words">
-                        {sbr.keterangan || '—'}
-                      </td>
-                      <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void onSaveSumberDana({
-                              mode: 'upsert',
-                              idSumber: sbr.idSumber,
-                              namaSumber: sbr.namaSumber,
-                              keterangan: sbr.keterangan,
-                              aktif: !sbr.aktif,
-                            })
-                          }
-                          className={`text-xs font-semibold cursor-pointer ${
-                            sbr.aktif ? 'text-emerald-700' : 'text-slate-400'
-                          }`}
-                        >
-                          {sbr.aktif ? 'Aktif' : 'Nonaktif'}
-                        </button>
-                      </td>
-                      <td className="py-3.5 px-4 sm:px-5 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditSbrId(sbr.idSumber);
-                              setSbrNama(sbr.namaSumber);
-                              setSbrKet(sbr.keterangan);
-                              setSbrAktif(sbr.aktif);
-                              window.scrollTo({ top: 0, behavior: 'smooth' });
-                            }}
-                            aria-label={`Ubah ${sbr.namaSumber}`}
-                            className="p-2 rounded-lg text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 cursor-pointer"
-                          >
-                            <Pencil className="w-4 h-4" />
-                          </button>
+                  {masterSumberDana.map((sbr, idx) => {
+                    const isFirst = idx === 0;
+                    const isLast = idx === masterSumberDana.length - 1;
+                    const isDragging = dragSbrIndex === idx;
+                    const isDragOver = dragOverSbrIndex === idx && dragSbrIndex !== idx;
+                    return (
+                      <tr
+                        key={sbr.idSumber}
+                        draggable
+                        onDragStart={() => setDragSbrIndex(idx)}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          if (dragOverSbrIndex !== idx) setDragOverSbrIndex(idx);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          if (dragSbrIndex !== null) moveSumberItem(dragSbrIndex, idx);
+                          setDragSbrIndex(null);
+                          setDragOverSbrIndex(null);
+                        }}
+                        onDragEnd={() => {
+                          setDragSbrIndex(null);
+                          setDragOverSbrIndex(null);
+                        }}
+                        className={`transition-colors ${
+                          isDragging
+                            ? 'opacity-45 bg-emerald-50/70'
+                            : isDragOver
+                              ? 'bg-emerald-50/90 border-t-2 border-t-emerald-600'
+                              : 'hover:bg-slate-50/60'
+                        }`}
+                      >
+                        <td className="py-3 pl-4 pr-2 whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <span
+                              title="Tarik baris ini untuk memindahkan urutan"
+                              className="p-1 text-slate-400 hover:text-slate-600 cursor-grab active:cursor-grabbing"
+                            >
+                              <GripVertical className="w-3.5 h-3.5" />
+                            </span>
+                            <span className="w-6 text-center font-mono-tabular font-bold text-slate-500">
+                              #{idx + 1}
+                            </span>
+                            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden">
+                              <button
+                                type="button"
+                                disabled={isFirst}
+                                onClick={() => moveSumberItem(idx, 0)}
+                                title="Pindahkan ke paling atas"
+                                aria-label={`Pindahkan ${sbr.namaSumber} ke paling atas`}
+                                className="p-1 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-30 cursor-pointer"
+                              >
+                                <ChevronsUp className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isFirst}
+                                onClick={() => moveSumberItem(idx, idx - 1)}
+                                title="Naik satu tingkat"
+                                aria-label={`Naikkan ${sbr.namaSumber}`}
+                                className="p-1 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-30 border-l border-slate-200 cursor-pointer"
+                              >
+                                <ArrowUp className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isLast}
+                                onClick={() => moveSumberItem(idx, idx + 1)}
+                                title="Turun satu tingkat"
+                                aria-label={`Turunkan ${sbr.namaSumber}`}
+                                className="p-1 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-30 border-l border-slate-200 cursor-pointer"
+                              >
+                                <ArrowDown className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isLast}
+                                onClick={() => moveSumberItem(idx, masterSumberDana.length - 1)}
+                                title="Pindahkan ke paling bawah"
+                                aria-label={`Pindahkan ${sbr.namaSumber} ke paling bawah`}
+                                className="p-1 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-30 border-l border-slate-200 cursor-pointer"
+                              >
+                                <ChevronsDown className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 sm:px-4">
+                          <div className="font-bold text-sm text-slate-900">
+                            {sbr.namaSumber}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 sm:px-4 text-slate-600 whitespace-pre-wrap break-words">
+                          {sbr.keterangan || '—'}
+                        </td>
+                        <td className="py-3 px-3 sm:px-4 whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() =>
                               void onSaveSumberDana({
-                                mode: 'delete',
+                                mode: 'upsert',
                                 idSumber: sbr.idSumber,
+                                namaSumber: sbr.namaSumber,
+                                keterangan: sbr.keterangan,
+                                aktif: !sbr.aktif,
                               })
                             }
-                            aria-label={`Hapus ${sbr.namaSumber}`}
-                            className="p-2 rounded-lg text-slate-400 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
+                            className={`text-xs font-semibold cursor-pointer ${
+                              sbr.aktif ? 'text-emerald-700' : 'text-slate-400'
+                            }`}
                           >
-                            <Trash2 className="w-4 h-4" />
+                            {sbr.aktif ? 'Aktif' : 'Nonaktif'}
                           </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td className="py-3 px-4 sm:px-5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditSbrId(sbr.idSumber);
+                                setSbrNama(sbr.namaSumber);
+                                setSbrKet(sbr.keterangan);
+                                setSbrAktif(sbr.aktif);
+                                window.scrollTo({ top: 0, behavior: 'smooth' });
+                              }}
+                              aria-label={`Ubah ${sbr.namaSumber}`}
+                              className="p-2 rounded-lg text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void onSaveSumberDana({
+                                  mode: 'delete',
+                                  idSumber: sbr.idSumber,
+                                })
+                              }
+                              aria-label={`Hapus ${sbr.namaSumber}`}
+                              className="p-2 rounded-lg text-slate-400 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

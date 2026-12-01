@@ -81,6 +81,8 @@ export default function App() {
   const flushTimerRef = useRef<number | null>(null);
   const flushingRef = useRef<boolean>(false);
   const savedClearTimersRef = useRef<Map<string, number>>(new Map());
+  const reorderKatTimerRef = useRef<number | null>(null);
+  const reorderSbrTimerRef = useRef<number | null>(null);
   const adminCodeRef = useRef<string>(adminCode);
   adminCodeRef.current = adminCode;
 
@@ -117,6 +119,8 @@ export default function App() {
   useEffect(() => {
     return () => {
       if (flushTimerRef.current) window.clearTimeout(flushTimerRef.current);
+      if (reorderKatTimerRef.current) window.clearTimeout(reorderKatTimerRef.current);
+      if (reorderSbrTimerRef.current) window.clearTimeout(reorderSbrTimerRef.current);
       savedClearTimersRef.current.forEach((t) => window.clearTimeout(t));
       savedClearTimersRef.current.clear();
     };
@@ -895,6 +899,69 @@ export default function App() {
     }
   };
 
+  const handleReorderKategori = useCallback(
+    (orderedIds: string[], onDone?: (ok: boolean) => void) => {
+      const rankMap = new Map(orderedIds.map((id, idx) => [id, idx + 1]));
+      updateDatasetOptimistic((prev) => ({
+        ...prev,
+        masterKategori: [...prev.masterKategori]
+          .sort(
+            (a, b) =>
+              (rankMap.get(a.idKategori) ?? 9999) - (rankMap.get(b.idKategori) ?? 9999)
+          )
+          .map((k, idx) => ({ ...k, urutan: idx + 1 })),
+      }));
+
+      if (reorderKatTimerRef.current) window.clearTimeout(reorderKatTimerRef.current);
+      reorderKatTimerRef.current = window.setTimeout(async () => {
+        reorderKatTimerRef.current = null;
+        try {
+          await api.reorderMasterKategori(adminCodeRef.current, orderedIds);
+          onDone?.(true);
+        } catch (err) {
+          onDone?.(false);
+          pushToast(
+            'error',
+            'Gagal menyimpan urutan kategori',
+            err instanceof Error ? err.message : undefined
+          );
+        }
+      }, 450);
+    },
+    [pushToast, updateDatasetOptimistic]
+  );
+
+  const handleReorderSumberDana = useCallback(
+    (orderedIds: string[], onDone?: (ok: boolean) => void) => {
+      const rankMap = new Map(orderedIds.map((id, idx) => [id, idx + 1]));
+      updateDatasetOptimistic((prev) => ({
+        ...prev,
+        masterSumberDana: [...prev.masterSumberDana]
+          .sort(
+            (a, b) => (rankMap.get(a.idSumber) ?? 9999) - (rankMap.get(b.idSumber) ?? 9999)
+          )
+          .map((s, idx) => ({ ...s, urutan: idx + 1 })),
+      }));
+
+      if (reorderSbrTimerRef.current) window.clearTimeout(reorderSbrTimerRef.current);
+      reorderSbrTimerRef.current = window.setTimeout(async () => {
+        reorderSbrTimerRef.current = null;
+        try {
+          await api.reorderMasterSumberDana(adminCodeRef.current, orderedIds);
+          onDone?.(true);
+        } catch (err) {
+          onDone?.(false);
+          pushToast(
+            'error',
+            'Gagal menyimpan urutan sumber dana',
+            err instanceof Error ? err.message : undefined
+          );
+        }
+      }, 450);
+    },
+    [pushToast, updateDatasetOptimistic]
+  );
+
   const publicNavItems: Array<{ key: PublicTab; label: string }> = [
     { key: 'dashboard', label: 'Beranda' },
     { key: 'rekap-kafalah', label: 'Rekap Kafalah' },
@@ -1189,8 +1256,10 @@ export default function App() {
                 onUpdateAdminCode={handleUpdateAdminCode}
                 onSaveKategori={handleSaveKategori}
                 onBatchSaveKategori={handleBatchSaveKategori}
+                onReorderKategori={handleReorderKategori}
                 onSaveSumberDana={handleSaveSumberDana}
                 onBatchSaveSumberDana={handleBatchSaveSumberDana}
+                onReorderSumberDana={handleReorderSumberDana}
               />
             )}
           </>

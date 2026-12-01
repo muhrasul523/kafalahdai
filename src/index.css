@@ -60,13 +60,13 @@
 
 .glossy-sheen {
   position: relative;
-  overflow: hidden;
 }
 
 .glossy-sheen::before {
   content: '';
   position: absolute;
   inset: 0 0 48% 0;
+  border-radius: inherit;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0) 100%);
   pointer-events: none;
 }

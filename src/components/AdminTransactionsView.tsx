@@ -1,8 +1,9 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowDownLeft,
+  ArrowUpRight,
   Ban,
-  Calendar,
   CheckCircle2,
   CheckSquare,
   ChevronLeft,
@@ -20,6 +21,7 @@ import {
   buildKategoriCheckboxOptions,
   type CheckboxOption,
 } from './CollapsibleFilterPanel';
+import { PeriodPickerBar } from './PeriodPickerBar';
 import { getBadgeColorStyle } from '../config/appConfig';
 import type {
   MasterKategori,
@@ -336,19 +338,23 @@ const AdminTxDesktopRow: React.FC<AdminTxRowProps> = React.memo(
           ? OTHER_SUMBER_VALUE
           : '';
 
+    const isMasuk = tx.tipe === 'CR';
+
     return (
       <tr
-        className={`transition-colors ${
-          isChecked
-            ? 'bg-emerald-50/60'
-            : ignored
-              ? 'bg-rose-50/40 hover:bg-rose-50/60'
-              : !verified
-                ? 'bg-amber-50/35 hover:bg-amber-50/55'
-                : 'hover:bg-slate-50/70'
+        className={`border-l-4 transition-colors ${
+          ignored
+            ? 'border-l-slate-300 bg-slate-100/55 hover:bg-slate-100/80'
+            : isMasuk
+              ? isChecked
+                ? 'border-l-emerald-600 bg-emerald-100/60'
+                : 'border-l-emerald-500 bg-emerald-50/25 hover:bg-emerald-50/50'
+              : isChecked
+                ? 'border-l-rose-600 bg-rose-100/60'
+                : 'border-l-rose-500 bg-rose-50/25 hover:bg-rose-50/50'
         }`}
       >
-        <td className="py-3 pl-4 pr-2 align-top">
+        <td className="py-3 pl-3.5 pr-2 align-top">
           <button
             type="button"
             onClick={() => onToggleSelect(tx.txId)}
@@ -378,46 +384,66 @@ const AdminTxDesktopRow: React.FC<AdminTxRowProps> = React.memo(
           >
             {tx.deskripsi}
           </p>
-          <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] mt-1">
-            <span className="font-mono-tabular text-slate-400">
-              {tx.ftNumber || 'Otomatis Bank'}
-            </span>
-            <span aria-hidden="true" className="text-slate-300">
-              ·
-            </span>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] mt-1.5">
             <span
-              className={
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold ${
                 ignored
-                  ? 'text-rose-700 font-semibold'
+                  ? 'bg-slate-200/80 text-slate-600'
                   : verified
-                    ? 'text-emerald-700 font-semibold'
-                    : 'text-amber-800 font-semibold'
-              }
+                    ? 'bg-emerald-100/80 text-emerald-800'
+                    : 'bg-amber-100 text-amber-900'
+              }`}
             >
               {ignored
-                ? 'Ditolak / Diabaikan'
+                ? 'Diabaikan'
                 : verified
-                  ? 'Terverifikasi · Tayang Publik'
-                  : 'Belum Diverifikasi'}
+                  ? 'Terverifikasi'
+                  : 'Menunggu Verifikasi'}
+            </span>
+            <span className="font-mono-tabular text-slate-400">
+              {tx.ftNumber || 'Otomatis Bank'}
             </span>
           </div>
         </td>
 
         <td className="py-3 px-2.5 align-top text-right whitespace-nowrap">
+          <div className="flex items-center justify-end gap-1.5 mb-1">
+            <span
+              className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md text-[10px] font-extrabold border ${
+                ignored
+                  ? 'bg-slate-100 text-slate-500 border-slate-200'
+                  : isMasuk
+                    ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                    : 'bg-rose-100 text-rose-800 border-rose-200'
+              }`}
+            >
+              {isMasuk ? (
+                <>
+                  <ArrowDownLeft className="w-3 h-3 stroke-[2.5]" />
+                  MASUK
+                </>
+              ) : (
+                <>
+                  <ArrowUpRight className="w-3 h-3 stroke-[2.5]" />
+                  KELUAR
+                </>
+              )}
+            </span>
+          </div>
           <div
-            className={`font-mono-tabular font-bold text-sm ${
+            className={`font-mono-tabular font-extrabold text-sm ${
               ignored
-                ? 'text-slate-400'
-                : tx.tipe === 'CR'
-                  ? 'text-emerald-800'
-                  : 'text-slate-900'
+                ? 'text-slate-400 line-through'
+                : isMasuk
+                  ? 'text-emerald-700'
+                  : 'text-rose-700'
             }`}
           >
-            {tx.tipe === 'CR' ? '+' : '-'}
+            {isMasuk ? '+ ' : '- '}
             {formatRupiah(tx.nominal)}
           </div>
-          <div className="text-[11px] font-mono-tabular text-slate-400">
-            {tx.tipe} · {formatRupiah(tx.saldo)}
+          <div className="text-[11px] font-mono-tabular text-slate-400 mt-0.5">
+            Saldo {formatRupiah(tx.saldo)}
           </div>
         </td>
 
@@ -715,16 +741,20 @@ const AdminTxMobileCard: React.FC<AdminTxRowProps> = React.memo(
           ? OTHER_SUMBER_VALUE
           : '';
 
+    const isMasuk = tx.tipe === 'CR';
+
     return (
       <div
-        className={`p-4 space-y-3 ${
-          isChecked
-            ? 'bg-emerald-50/50'
-            : ignored
-              ? 'bg-rose-50/40'
-              : !verified
-                ? 'bg-amber-50/35'
-                : ''
+        className={`p-4 space-y-3 border-l-4 ${
+          ignored
+            ? 'border-l-slate-300 bg-slate-100/55'
+            : isMasuk
+              ? isChecked
+                ? 'border-l-emerald-600 bg-emerald-100/50'
+                : 'border-l-emerald-500 bg-emerald-50/25'
+              : isChecked
+                ? 'border-l-rose-600 bg-rose-100/50'
+                : 'border-l-rose-500 bg-rose-50/25'
         }`}
       >
         <div className="flex items-start justify-between gap-2">
@@ -741,45 +771,63 @@ const AdminTxMobileCard: React.FC<AdminTxRowProps> = React.memo(
                 <Square className="w-4 h-4" />
               )}
             </button>
-            <div className="min-w-0 text-xs">
+            <div className="min-w-0 text-xs space-y-1">
               <div className="font-semibold text-slate-700 tabular-nums">
                 {formatTanggalDisplay(tx.tanggal)}{' '}
                 <span className="font-mono-tabular text-slate-400 font-normal">
                   {tx.jam}
                 </span>
               </div>
-              <div
-                className={`text-[11px] font-semibold mt-0.5 ${
-                  ignored
-                    ? 'text-rose-700'
-                    : verified
-                      ? 'text-emerald-700'
-                      : 'text-amber-800'
-                }`}
-              >
-                {ignored
-                  ? 'Ditolak / Diabaikan · Tidak Tayang Publik'
-                  : verified
-                    ? 'Terverifikasi · Tampil di Publik'
-                    : 'Belum Diverifikasi · Menunggu Admin'}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md text-[10px] font-extrabold border ${
+                    ignored
+                      ? 'bg-slate-100 text-slate-500 border-slate-200'
+                      : isMasuk
+                        ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                        : 'bg-rose-100 text-rose-800 border-rose-200'
+                  }`}
+                >
+                  {isMasuk ? (
+                    <>
+                      <ArrowDownLeft className="w-3 h-3 stroke-[2.5]" />
+                      MASUK
+                    </>
+                  ) : (
+                    <>
+                      <ArrowUpRight className="w-3 h-3 stroke-[2.5]" />
+                      KELUAR
+                    </>
+                  )}
+                </span>
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                    ignored
+                      ? 'bg-slate-200/80 text-slate-600'
+                      : verified
+                        ? 'bg-emerald-100/80 text-emerald-800'
+                        : 'bg-amber-100 text-amber-900'
+                  }`}
+                >
+                  {ignored ? 'Diabaikan' : verified ? 'Terverifikasi' : 'Menunggu'}
+                </span>
               </div>
             </div>
           </div>
 
           <div className="text-right shrink-0">
             <div
-              className={`text-sm font-bold font-mono-tabular ${
+              className={`text-sm font-extrabold font-mono-tabular ${
                 ignored
-                  ? 'text-slate-400'
-                  : tx.tipe === 'CR'
-                    ? 'text-emerald-800'
-                    : 'text-slate-900'
+                  ? 'text-slate-400 line-through'
+                  : isMasuk
+                    ? 'text-emerald-700'
+                    : 'text-rose-700'
               }`}
             >
-              {tx.tipe === 'CR' ? '+' : '-'}
+              {isMasuk ? '+ ' : '- '}
               {formatRupiah(tx.nominal)}
             </div>
-            <div className="text-[11px] font-mono-tabular text-slate-400">{tx.tipe}</div>
           </div>
         </div>
 
@@ -1043,26 +1091,38 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
   );
 
   const sumberCheckboxOptions = useMemo<CheckboxOption[]>(() => {
-    const set = new Set<string>(masterSumberDana.map((s) => s.namaSumber));
+    const orderedMaster = masterSumberDana.map((s) => s.namaSumber.trim()).filter(Boolean);
+    const seen = new Set<string>(orderedMaster);
+    const extra: string[] = [];
     transaksiList.forEach((tx) => {
-      if (tx.sumberDana.trim()) set.add(tx.sumberDana.trim());
+      const val = tx.sumberDana.trim();
+      if (val && !seen.has(val)) {
+        seen.add(val);
+        extra.push(val);
+      }
     });
-    const sorted = Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+    extra.sort((a, b) => a.localeCompare(b, 'id'));
     return [
       { value: '__UNSET__', label: UNSET_SUMBER_LABEL },
-      ...sorted.map((nama) => ({ value: nama, label: nama })),
+      ...[...orderedMaster, ...extra].map((nama) => ({ value: nama, label: nama })),
     ];
   }, [masterSumberDana, transaksiList]);
 
   const kategoriCheckboxOptions = useMemo<CheckboxOption[]>(() => {
-    const names = new Set<string>(masterKategori.map((k) => k.namaKategori));
+    const orderedMaster = masterKategori.map((k) => k.namaKategori.trim()).filter(Boolean);
+    const seen = new Set<string>(orderedMaster);
+    const extra: string[] = [];
     transaksiList.forEach((tx) => {
-      if (tx.kategori.trim()) names.add(tx.kategori.trim());
+      const val = tx.kategori.trim();
+      if (val && !seen.has(val)) {
+        seen.add(val);
+        extra.push(val);
+      }
     });
-    const sortedNames = Array.from(names).sort((a, b) => a.localeCompare(b, 'id'));
+    extra.sort((a, b) => a.localeCompare(b, 'id'));
     return [
       { value: '__UNSET__', label: 'Tanpa Kategori' },
-      ...buildKategoriCheckboxOptions(sortedNames, masterKategori),
+      ...buildKategoriCheckboxOptions([...orderedMaster, ...extra], masterKategori),
     ];
   }, [masterKategori, transaksiList]);
 
@@ -1323,213 +1383,186 @@ export const AdminTransactionsView: React.FC<AdminTransactionsViewProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Rekap 3 Status Verifikasi: Terverifikasi, Menunggu, dan Ditolak/Diabaikan */}
-      <section className="glass-panel rounded-3xl p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-3 gap-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/70">
-        <button
-          type="button"
-          onClick={() => setStatusFilter((prev) => (prev === 'SET' ? 'ALL' : 'SET'))}
-          className={`text-left pt-1 lg:pt-0 lg:pr-4 space-y-2 rounded-xl transition-colors cursor-pointer ${
-            statusFilter === 'SET' ? 'bg-emerald-50/70 p-2 -m-2' : ''
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              Sudah Diverifikasi (Publik)
-            </span>
-            <span className="text-sm font-extrabold font-mono-tabular text-emerald-800">
-              {formatNumberId(verifSummary.verifiedCount)} / {formatNumberId(verifSummary.total)}
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-slate-600 tabular-nums">
-            <span>
-              Masuk: <strong>{formatNumberId(verifSummary.verifiedCrCount)}</strong> (
-              <span className="font-mono-tabular font-semibold text-emerald-800">
-                {formatRupiah(verifSummary.verifiedCrAmount)}
+      {/* Header Terpadu: Judul + Pemilih Bulan Modern + Tab Status Verifikasi */}
+      <section className="glass-panel rounded-3xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold text-slate-900">
+              Verifikasi &amp; Kelola Mutasi
+            </h1>
+            {bgQueueStats.saving > 0 && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 text-xs font-semibold tabular-nums">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Menyimpan {bgQueueStats.saving}...
               </span>
-              )
-            </span>
-            <span>
-              Keluar: <strong>{formatNumberId(verifSummary.verifiedDbCount)}</strong> (
-              <span className="font-mono-tabular font-semibold text-slate-900">
-                {formatRupiah(verifSummary.verifiedDbAmount)}
+            )}
+            {bgQueueStats.saving === 0 && bgQueueStats.saved > 0 && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-semibold">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Tersimpan
               </span>
-              )
-            </span>
+            )}
           </div>
-        </button>
 
-        <button
-          type="button"
-          onClick={() => setStatusFilter((prev) => (prev === 'UNSET' ? 'ALL' : 'UNSET'))}
-          className={`text-left pt-3 lg:pt-0 lg:px-4 space-y-2 rounded-xl transition-colors cursor-pointer ${
-            statusFilter === 'UNSET' ? 'bg-amber-50/80 p-2 -m-2' : ''
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-800">
-              <Clock className="w-4 h-4 shrink-0" />
-              Belum Diverifikasi (Menunggu)
-            </span>
-            <span className="text-sm font-extrabold font-mono-tabular text-amber-800">
-              {formatNumberId(verifSummary.unverifiedCount)} transaksi
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-slate-600 tabular-nums">
-            <span>
-              Masuk: <strong>{formatNumberId(verifSummary.unverifiedCrCount)}</strong> (
-              <span className="font-mono-tabular font-semibold text-amber-800">
-                {formatRupiah(verifSummary.unverifiedCrAmount)}
-              </span>
-              )
-            </span>
-            <span>
-              Keluar: <strong>{formatNumberId(verifSummary.unverifiedDbCount)}</strong> (
-              <span className="font-mono-tabular font-semibold text-amber-800">
-                {formatRupiah(verifSummary.unverifiedDbAmount)}
-              </span>
-              )
-            </span>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter((prev) => (prev === 'IGNORED' ? 'ALL' : 'IGNORED'))}
-          className={`text-left pt-3 lg:pt-0 lg:pl-4 space-y-2 rounded-xl transition-colors cursor-pointer ${
-            statusFilter === 'IGNORED' ? 'bg-rose-50/80 p-2 -m-2' : ''
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-800">
-              <Ban className="w-4 h-4 shrink-0" />
-              Ditolak / Diabaikan
-            </span>
-            <span className="text-sm font-extrabold font-mono-tabular text-rose-800">
-              {formatNumberId(verifSummary.ignoredCount)} transaksi
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-slate-600 tabular-nums">
-            <span>
-              Masuk: <strong>{formatNumberId(verifSummary.ignoredCrCount)}</strong> (
-              <span className="font-mono-tabular font-semibold text-rose-800">
-                {formatRupiah(verifSummary.ignoredCrAmount)}
-              </span>
-              )
-            </span>
-            <span>
-              Keluar: <strong>{formatNumberId(verifSummary.ignoredDbCount)}</strong> (
-              <span className="font-mono-tabular font-semibold text-rose-800">
-                {formatRupiah(verifSummary.ignoredDbAmount)}
-              </span>
-              )
-            </span>
-          </div>
-        </button>
-      </section>
-
-      {/* Header Ringkas Verifikasi Cepat */}
-      <section className="glass-panel rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-lg sm:text-xl font-bold text-slate-900">
-            Verifikasi Cepat &amp; Kelola Transaksi
-          </h1>
-          <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-            Pilih <strong>Kategori</strong> untuk memverifikasi (Sumber Dana{' '}
-            <strong>opsional / boleh kosong</strong> dan tetap dihitung di rekap), atau klik{' '}
-            <strong>Abaikan</strong> untuk menolak transaksi agar tidak tayang di Publik.
-          </p>
+          <PeriodPickerBar
+            value={periodeFilter}
+            availablePeriodes={availablePeriodes}
+            onChange={setPeriodeFilter}
+            variant="light"
+            align="right"
+          />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {bgQueueStats.saving > 0 && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 text-xs font-semibold tabular-nums">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              Menyimpan {bgQueueStats.saving}...
-            </span>
-          )}
-          {bgQueueStats.saving === 0 && bgQueueStats.saved > 0 && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-semibold">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              Tersimpan
-            </span>
-          )}
+        {/* 4 Kartu Tab Status Verifikasi (Terpadu & Tanpa Duplikasi) */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <button
+            type="button"
+            onClick={() => setStatusFilter('ALL')}
+            className={`text-left rounded-2xl border p-3 transition-all cursor-pointer ${
+              statusFilter === 'ALL'
+                ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                : 'bg-white/80 text-slate-800 border-slate-200/80 hover:border-slate-300'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-xs font-bold">Semua Mutasi</span>
+              <span className="text-sm font-extrabold font-mono-tabular">
+                {formatNumberId(verifSummary.total)}
+              </span>
+            </div>
+            <p
+              className={`text-[11px] mt-1 tabular-nums ${
+                statusFilter === 'ALL' ? 'text-slate-300' : 'text-slate-500'
+              }`}
+            >
+              {formatPeriodeLabel(periodeFilter)}
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStatusFilter((prev) => (prev === 'UNSET' ? 'ALL' : 'UNSET'))}
+            className={`text-left rounded-2xl border p-3 transition-all cursor-pointer ${
+              statusFilter === 'UNSET'
+                ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-400'
+                : 'bg-white/80 border-slate-200/80 hover:border-amber-300'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-900">
+                <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                Menunggu
+              </span>
+              <span className="text-sm font-extrabold font-mono-tabular text-amber-800">
+                {formatNumberId(verifSummary.unverifiedCount)}
+              </span>
+            </div>
+            <div className="text-[11px] text-slate-600 mt-1 tabular-nums truncate">
+              <span className="text-emerald-700 font-semibold">
+                +{formatNumberId(verifSummary.unverifiedCrCount)}
+              </span>{' '}
+              masuk ·{' '}
+              <span className="text-rose-700 font-semibold">
+                -{formatNumberId(verifSummary.unverifiedDbCount)}
+              </span>{' '}
+              keluar
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStatusFilter((prev) => (prev === 'SET' ? 'ALL' : 'SET'))}
+            className={`text-left rounded-2xl border p-3 transition-all cursor-pointer ${
+              statusFilter === 'SET'
+                ? 'bg-emerald-50 border-emerald-400 ring-1 ring-emerald-400'
+                : 'bg-white/80 border-slate-200/80 hover:border-emerald-300'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-900">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                Terverifikasi
+              </span>
+              <span className="text-sm font-extrabold font-mono-tabular text-emerald-800">
+                {formatNumberId(verifSummary.verifiedCount)}
+              </span>
+            </div>
+            <div className="text-[11px] text-slate-600 mt-1 tabular-nums truncate">
+              <span className="text-emerald-700 font-semibold">
+                +{formatNumberId(verifSummary.verifiedCrCount)}
+              </span>{' '}
+              masuk ·{' '}
+              <span className="text-rose-700 font-semibold">
+                -{formatNumberId(verifSummary.verifiedDbCount)}
+              </span>{' '}
+              keluar
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStatusFilter((prev) => (prev === 'IGNORED' ? 'ALL' : 'IGNORED'))}
+            className={`text-left rounded-2xl border p-3 transition-all cursor-pointer ${
+              statusFilter === 'IGNORED'
+                ? 'bg-rose-50 border-rose-400 ring-1 ring-rose-400'
+                : 'bg-white/80 border-slate-200/80 hover:border-rose-300'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-900">
+                <Ban className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                Diabaikan
+              </span>
+              <span className="text-sm font-extrabold font-mono-tabular text-rose-800">
+                {formatNumberId(verifSummary.ignoredCount)}
+              </span>
+            </div>
+            <div className="text-[11px] text-slate-600 mt-1 tabular-nums truncate">
+              {formatNumberId(verifSummary.ignoredCrCount)} masuk ·{' '}
+              {formatNumberId(verifSummary.ignoredDbCount)} keluar
+            </div>
+          </button>
         </div>
       </section>
 
-      {/* Panel Filter Lipat + Radio Status/Tipe + Multi-Centang Sumber & Kategori */}
+      {/* Panel Filter Lipat + Tombol Cepat Semua/Masuk/Keluar */}
       <CollapsibleFilterPanel
         storageKey="admin-tx"
         searchValue={searchQuery}
         onSearchChange={setSearchQuery}
         searchPlaceholder="Cari uraian, keterangan, nomor referensi, atau nominal..."
         topRightSlot={
-          <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
-            <Calendar className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-            <select
-              value={periodeFilter}
-              onChange={(e) => setPeriodeFilter(e.target.value)}
-              aria-label="Filter bulan"
-              className="bg-transparent focus:outline-none cursor-pointer"
-            >
-              <option value="">Semua Bulan</option>
-              {availablePeriodes.map((p) => (
-                <option key={p} value={p}>
-                  {formatPeriodeLabel(p)}
-                  {p === currentPeriode ? ' (Bulan Ini)' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100/80 p-0.5 text-xs font-bold">
+            {(
+              [
+                { value: 'ALL', label: 'Semua', active: 'bg-white text-slate-900 shadow-2xs' },
+                {
+                  value: 'CR',
+                  label: 'Masuk',
+                  active: 'bg-emerald-600 text-white shadow-2xs',
+                },
+                {
+                  value: 'DB',
+                  label: 'Keluar',
+                  active: 'bg-rose-600 text-white shadow-2xs',
+                },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setTipeFilter(opt.value)}
+                className={`px-2.5 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                  tipeFilter === opt.value
+                    ? opt.active
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         }
-        segmentedGroups={[
-          {
-            id: 'status',
-            label: 'Status Verifikasi',
-            value: statusFilter,
-            onChange: (val) => setStatusFilter(val as AdminStatusFilterKey),
-            options: [
-              { value: 'ALL', label: 'Semua', count: verifSummary.total },
-              {
-                value: 'UNSET',
-                label: 'Belum Diverifikasi',
-                count: verifSummary.unverifiedCount,
-                activeClass: 'bg-amber-600 text-white border-amber-700 shadow-xs',
-              },
-              {
-                value: 'SET',
-                label: 'Terverifikasi',
-                count: verifSummary.verifiedCount,
-                activeClass: 'bg-emerald-700 text-white border-emerald-800 shadow-xs',
-              },
-              {
-                value: 'IGNORED',
-                label: 'Diabaikan',
-                count: verifSummary.ignoredCount,
-                activeClass: 'bg-rose-700 text-white border-rose-800 shadow-xs',
-              },
-            ],
-          },
-          {
-            id: 'tipe',
-            label: 'Jenis Arus Kas',
-            value: tipeFilter,
-            onChange: (val) => setTipeFilter(val as 'ALL' | 'CR' | 'DB'),
-            options: [
-              { value: 'ALL', label: 'Semua' },
-              {
-                value: 'CR',
-                label: 'Dana Masuk (CR)',
-                activeClass: 'bg-emerald-700 text-white border-emerald-800 shadow-xs',
-              },
-              {
-                value: 'DB',
-                label: 'Dana Keluar (DB)',
-                activeClass: 'bg-slate-800 text-white border-slate-900 shadow-xs',
-              },
-            ],
-          },
-        ]}
         sortLabel="Urutkan Transaksi"
         sortValue={sortBy}
         onSortChange={(val) => setSortBy(val as AdminTxSortKey)}
